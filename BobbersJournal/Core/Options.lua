@@ -12,6 +12,10 @@ local SECTION_GAP = 22
 local MODIFIERS = {"SHIFT", "CTRL", "ALT", "NONE"}
 local BUTTONS = {"RightButton", "LeftButton", "MiddleButton", "Button4", "Button5"}
 
+local METHODS = {"both", "click", "key"}
+local function methodName(v)
+  return ({both = L["Click and key"], click = L["Double click only"], key = L["Key only"]})[v] or v
+end
 local function modifierName(v)
   return ({SHIFT = SHIFT_KEY_TEXT, CTRL = CTRL_KEY_TEXT, ALT = ALT_KEY_TEXT, NONE = NONE})[v] or v
 end
@@ -48,13 +52,25 @@ local function createPanel(name, parentName)
   panel.refreshers = {}
   panel:Hide()
   panel:SetScript("OnShow", function(self)
+    local started = debugprofilestop and debugprofilestop()
     for _, refresh in ipairs(self.refreshers) do refresh() end
+    if started and BJ.settings and BJ.settings.debug then
+      BJ:Print(format("options: page '%s' refreshed in %.1f ms (%d widgets)", tostring(self.name), debugprofilestop() - started, #self.refreshers))
+    end
   end)
   return panel
 end
 
+-- A refresh of a page that is not shown is not needed: OnShow refreshes everything. Several calls in one frame run once.
 local function refresh(panel)
-  for _, fn in ipairs(panel.refreshers) do fn() end
+  local page = panel.bjPage or panel
+  if not page:IsVisible() then return end
+  if page.bjRefreshing then return end
+  page.bjRefreshing = true
+  local started = debugprofilestop and BJ.settings and BJ.settings.debug and debugprofilestop()
+  for _, fn in ipairs(page.refreshers) do fn() end
+  page.bjRefreshing = nil
+  if started then BJ:Print(format("options: click on '%s' refreshed in %.1f ms", tostring(page.name), debugprofilestop() - started)) end
 end
 
 -- Pages can be taller than the settings window: widgets sit on a scrolling content frame. `content.last` is the
@@ -66,6 +82,7 @@ local function createScrollContent(page)
   local content = CreateFrame("Frame", nil, scroll)
   content:SetSize(1, 800)
   content.refreshers = page.refreshers
+  content.bjPage = page
   scroll:SetScrollChild(content)
   scroll:SetScript("OnSizeChanged", function(_, width)
     if width and width > 1 then content:SetWidth(width) end
@@ -74,13 +91,22 @@ local function createScrollContent(page)
   local function updateHeight()
     local top, bottom = content:GetTop(), content.last and content.last:GetBottom()
     if type(top) == "number" and type(bottom) == "number" then
-      content:SetHeight(math.max(top - bottom + PADDING + 20, 1))
+      local height = math.max(top - bottom + PADDING + 20, 1)
+      -- the scroll frame lays out the whole chained page again on every height change: only when it really changed
+      if math.abs(height - (content:GetHeight() or 0)) >= 1 then content:SetHeight(height) end
     end
   end
+  local pending
   local function schedule()
-    if C_Timer and C_Timer.After then C_Timer.After(0.05, updateHeight) end
+    if pending then return end
+    if C_Timer and C_Timer.After then
+      pending = true
+      C_Timer.After(0.05, function() pending = nil updateHeight() end)
+    end
   end
-  table.insert(page.refreshers, schedule)
+  -- measuring forces the layout of the whole page, so it runs when the page opens and when a widget changed the layout
+  -- (a description shown or hidden, a text that changed), not after every click
+  content.relayout = schedule
   page:HookScript("OnShow", function()
     content:SetWidth(math.max(scroll:GetWidth(), 1))
     schedule()
@@ -161,14 +187,22 @@ local function createCheckbox(panel, anchor, label, description, get, set, inden
   end)
   local anchorFrame = createAnchor(panel, check, indent, desc or check)
   table.insert(panel.refreshers, function()
-    check:SetChecked(get())
-    local on = enabled == nil or enabled()
-    check:SetEnabled(on)
-    text:SetFontObject(on and "GameFontHighlight" or "GameFontDisable")
+    local value = get() and true or false
+    if check:GetChecked() ~= value then check:SetChecked(value) end
+    local on = (enabled == nil or enabled()) and true or false
+    if check.bjOn ~= on then
+      check.bjOn = on
+      check:SetEnabled(on)
+      text:SetFontObject(on and "GameFontHighlight" or "GameFontDisable")
+    end
     if desc then
       local show = descriptionsOn()
-      desc:SetShown(show)
-      anchorFrame:SetPoint("BOTTOM", show and desc or check, "BOTTOM")
+      if check.bjShow ~= show then
+        check.bjShow = show
+        desc:SetShown(show)
+        anchorFrame:SetPoint("BOTTOM", show and desc or check, "BOTTOM")
+        if panel.relayout then panel.relayout() end
+      end
     end
   end)
   if desc then
@@ -191,11 +225,16 @@ local function createChoice(panel, anchor, label, values, get, set, display, ind
   control:SetPoint("LEFT", text, "LEFT", control:GetObjectType() == "Frame" and 205 or 220, control:GetObjectType() == "Frame" and -2 or 0)
 
   local anchorFrame = createAnchor(panel, text, (indent or 0) + 30, control)
+  local lastValue, lastOn
   table.insert(panel.refreshers, function()
-    update()
-    local on = enabled == nil or enabled()
-    setEnabled(on)
-    text:SetFontObject(on and "GameFontHighlight" or "GameFontDisable")
+    local current = display(get())
+    if current ~= lastValue then lastValue = current update() end
+    local on = (enabled == nil or enabled()) and true or false
+    if on ~= lastOn then
+      lastOn = on
+      setEnabled(on)
+      text:SetFontObject(on and "GameFontHighlight" or "GameFontDisable")
+    end
   end)
   return control, anchorFrame
 end
@@ -231,14 +270,22 @@ local function createSlider(panel, anchor, label, minV, maxV, step, get, set, fo
     if not updating then set(v) end
   end)
   local anchorFrame = createAnchor(panel, text, (indent or 0) + 30, s)
+  local lastValue, lastOn
   table.insert(panel.refreshers, function()
-    updating = true
-    s:SetValue(get())
-    value:SetText(format_(get()))
-    updating = false
-    local on = enabled == nil or enabled()
-    s:SetEnabled(on)
-    text:SetFontObject(on and "GameFontHighlight" or "GameFontDisable")
+    local v = get()
+    if v ~= lastValue then
+      lastValue = v
+      updating = true
+      s:SetValue(v)
+      value:SetText(format_(v))
+      updating = false
+    end
+    local on = (enabled == nil or enabled()) and true or false
+    if on ~= lastOn then
+      lastOn = on
+      s:SetEnabled(on)
+      text:SetFontObject(on and "GameFontHighlight" or "GameFontDisable")
+    end
   end)
   return s, anchorFrame
 end
@@ -278,7 +325,7 @@ local function buildOverview()
   local hint = p:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
   hint:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -12)
   hint:SetText(L["All settings are on the General page."])
-  createButton(p, hint, L["Open the journal"], function() BJ.modules.Journal.Toggle() end)
+  createButton(p, hint, L["Open the fishing window"], function() BJ:OpenFishingWindow() end)
   return p
 end
 
@@ -307,14 +354,17 @@ local function buildGeneral(overviewName)
   local castOn = function() return cast().enabled and not castBlocked() end
   local _, a1 = createCheckbox(p, castSection, L["Cast the fishing rod by double click or key"],
     L["Casts the fishing rod when you press the key or click twice. Off by default because it takes over a mouse button."],
-    function() return cast().enabled end, function(v) cast().enabled = v end, nil, function() return not castBlocked() end)
-  local _, a2 = createChoice(p, a1, L["Modifier key"], MODIFIERS, function() return cast().modifier end,
-    function(v) cast().modifier = v end, modifierName, 0, castOn)
+    function() return cast().enabled end, function(v) cast().enabled = v if v and BJ.modules.Cast then BJ.modules.Cast.AskConflicts() end end, nil, function() return not castBlocked() end)
+  local _, a1b = createChoice(p, a1, L["Cast method"], METHODS, function() return cast().method or "both" end,
+    function(v) cast().method = v end, methodName, 0, castOn)
+  local clickOn = function() return castOn() and (cast().method or "both") ~= "key" end
+  local _, a2 = createChoice(p, a1b, L["Modifier key"], MODIFIERS, function() return cast().modifier end,
+    function(v) cast().modifier = v end, modifierName, 0, clickOn)
   local _, a3 = createChoice(p, a2, L["Mouse button"], BUTTONS, function() return cast().button end,
-    function(v) cast().button = v end, buttonName, 0, castOn)
+    function(v) cast().button = v end, buttonName, 0, clickOn)
   _, a3 = createSlider(p, a3, L["Double click speed"], 0.15, 0.8, 0.05,
     function() return cast().interval or 0.4 end, function(v) cast().interval = v end,
-    function(v) return format("%.2f s", v) end, 0, castOn)
+    function(v) return format("%.2f s", v) end, 0, clickOn)
   if isForever then
     _, a3 = createCheckbox(p, a3, L["Put away weapons and equip the pole"],
       L["Remembers your weapons, equips the pole and puts the weapons back after 5 minutes or when you are attacked."],
@@ -332,15 +382,25 @@ local function buildGeneral(overviewName)
   keyNote:SetJustifyH("LEFT")
   table.insert(p.refreshers, function()
     local key = BJ.modules.Cast and BJ.modules.Cast.BoundKey()
-    local text = format(L["Key binding: %s"], key or L["not set"]) .. "  -  " .. L["Set a key under Options > Key Bindings > AddOns."]
+    local shown = key and ("|cff4da6ff" .. key .. "|r") or "|cffff6060" .. L["not set"] .. "|r"
+    local text = format(L["Key binding: %s"], shown) .. "\n" .. L["Set a key under Options > Key Bindings > AddOns."]
     local blocked, swap = castBlocked(), swapBlocked()
     if blocked then text = format(L["Disabled: %s is installed and handles casting."], blocked) .. "\n" .. text end
     if swap then text = format(L["Weapon swap disabled: %s is installed and handles it."], swap) .. "\n" .. text end
-    keyNote:SetText(text)
+    if keyNote.bjText ~= text then
+      keyNote.bjText = text
+      keyNote:SetText(text)
+      if p.relayout then p.relayout() end
+    end
   end)
 
+  local askBtn, askAgain = createButton(p, keyNote, L["Ask again about other fishing addons"], function()
+    if BJ.modules.Cast then BJ.modules.Cast.ResetConflicts() end
+  end, 0)
+  askBtn:SetWidth(300)
+
   -- Tooltip
-  local tipSection = createSection(p, keyNote, L["Tooltips"])
+  local tipSection = createSection(p, askAgain, L["Tooltips"])
   local tipOn = function() return tip().enabled ~= false end
   local _, t1 = createCheckbox(p, tipSection, L["Extend the Fishing tooltip"],
     L["Adds your fishing skill, buffs and zone figures to the tooltip of the Fishing spell."],
@@ -385,6 +445,15 @@ local function buildGeneral(overviewName)
     end)
 
   local _, m3, m4
+  if ns.Flavor.current == ns.Flavor.FOREVER then
+    local _, m5 = createCheckbox(p, mp, L["Show caught fish in the Fishing window"],
+      L["Adds the category \"Caught fish\" (aqua) with your caught fish to the list of the Fishing window, like the category \"Set up camp\". Takes effect when the window is opened again."],
+      function() return BJ.settings.caughtCategory == true end, function(v) BJ.settings.caughtCategory = v end)
+    _, m3 = createCheckbox(p, m5, L["Hide the item texts below the icon"],
+      L["The fish page then shows icon and name without the item texts of the game below them (description, use, sell price). Takes effect when a fish is selected again."],
+      function() return BJ.settings.hideFishTexts == true end, function(v) BJ.settings.hideFishTexts = v end,
+      30, function() return BJ.settings.caughtCategory == true end)
+  end
   if ns.Flavor.current == ns.Flavor.RETAIL then
     _, m4 = createCheckbox(p, mp, L["Show my fish list on the Classic page"],
       L["Fills the empty Classic Fishing page of the game's fishing journal with your fish list (common and uncommon fish). Takes effect when the journal is opened again."],
@@ -409,9 +478,12 @@ local function buildGeneral(overviewName)
   resetHint:SetText(L["Deletes all recorded fishing data, bookmarks and the debug log. Settings stay."])
   table.insert(p.refreshers, function()
     local on = BJ.settings.debug == true
+    if reset.bjOn == on then return end
+    reset.bjOn = on
     reset:SetShown(on)
     resetHint:SetShown(on)
     d2:SetShown(on)
+    if p.relayout then p.relayout() end
   end)
   p.last = resetHint
   return page
@@ -504,7 +576,6 @@ local function buildLures(overviewName)
   local function setFavorite(id)
     cast().favoriteLure = id
     refresh(page)
-    if BJ.modules.Journal and BJ.modules.Journal.Refresh then BJ.modules.Journal.Refresh() end
   end
   local function drop()
     local kind, id = GetCursorInfo()
@@ -550,6 +621,9 @@ local function buildLures(overviewName)
   local ddAnchor = slot
   table.insert(p.refreshers, function()
     local id = cast().favoriteLure
+    local name = id and C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id) or nil
+    if slot.bjId == id and slot.bjName == name then return end -- nothing changed (the name can arrive later)
+    slot.bjId, slot.bjName = id, name
     if id then
       local getInfo = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
       slot.icon:SetTexture(getInfo and select(5, getInfo(id)) or nil)
@@ -579,33 +653,92 @@ local function buildLures(overviewName)
   return page
 end
 
+----------------------------------------------------------------------
+-- Subcategory: Session window
+----------------------------------------------------------------------
+
+local function buildSession(overviewName)
+  local page = createPanel(L["Session window"], overviewName)
+  local p = createScrollContent(page)
+  local function w() return BJ.settings.sessionWindow end
+  local function apply() if BJ.modules.SessionWindow then BJ.modules.SessionWindow.Refresh() end end
+  local header = createHeader(p, L["Session window"], L["Settings apply to all characters of this account."])
+  local s1 = createSection(p, header, L["Session window"])
+  local _, c1 = createCheckbox(p, s1, L["Enable the session window"],
+    L["A small window with the time fished, the catches, the vendor value, the auction value of the fish and the income per hour. Drag it by its title to move it."],
+    function() return w().enabled == true end, function(v) w().enabled = v apply() end)
+  local on = function() return w().enabled == true end
+  local _, c2 = createCheckbox(p, c1, L["Show it after the first cast"],
+    L["Off: the window is always visible. On: it appears with the first cast of the session."],
+    function() return w().autoShow ~= false end, function(v) w().autoShow = v apply() end, 30, on)
+  local _, c3 = createCheckbox(p, c2, L["Lock the position"], nil,
+    function() return w().locked == true end, function(v) w().locked = v apply() end, 30, on)
+  local _, c4 = createSlider(p, c3, L["Transparency"], 0, 100, 5,
+    function() return math.floor((w().alpha or 0.8) * 100 + 0.5) end, function(v) w().alpha = v / 100 apply() end,
+    function(v) return v .. " %" end, 30, on)
+  local _, c4b = createCheckbox(p, c4, L["Hide the border"], nil,
+    function() return w().hideBorder == true end, function(v) w().hideBorder = v apply() end, 30, on)
+  local _, c5 = createSlider(p, c4b, L["Size"], 60, 200, 10,
+    function() return math.floor((w().scale or 1) * 100 + 0.5) end, function(v) w().scale = v / 100 apply() end,
+    function(v) return v .. " %" end, 30, on)
+  local _, c6 = createChoice(p, c5, L["View"], {"last", "day"},
+    function() return w().view or "last" end, function(v) w().view = v apply() end,
+    function(v) return v == "day" and L["Whole day"] or L["Last session"] end, 30, on)
+  local _, c7 = createChoice(p, c6, L["New session after a pause of"], {5, 10, 15, 30},
+    function() return w().pause or 10 end, function(v) w().pause = v end,
+    function(v) return format(L["%d min"], v) end, 30, on)
+  local _, c8 = createButton(p, c7, L["Reset position"], function() BJ.modules.SessionWindow.ResetPosition() end, 30)
+  local hint = p:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  hint:SetPoint("TOPLEFT", c8, "BOTTOMLEFT", 0, -6)
+  hint:SetPoint("RIGHT", p, "RIGHT", -PADDING, 0)
+  hint:SetJustifyH("LEFT")
+  hint:SetText(L["The day counts from midnight, local time. The auction value needs a price addon that scans the auction house (Auctionator, TradeSkillMaster, Auctioneer)."])
+  p.last = hint
+  -- while this page is open the window is shown, so position, transparency and size can be set
+  page:HookScript("OnShow", function() if BJ.modules.SessionWindow then BJ.modules.SessionWindow.Preview(true) end end)
+  page:HookScript("OnHide", function() if BJ.modules.SessionWindow then BJ.modules.SessionWindow.Preview(false) end end)
+  return page
+end
+
 local function register()
   local overview = buildOverview()
   local general = buildGeneral(overview.name)
   local bobberPage = buildBobber(overview.name)
   local lures = buildLures(overview.name)
+  local sessionPage = buildSession(overview.name)
   if Settings and Settings.RegisterCanvasLayoutCategory then
     local cat = Settings.RegisterCanvasLayoutCategory(overview, overview.name)
     Settings.RegisterAddOnCategory(cat)
     BJ.settingsSubcategory = Settings.RegisterCanvasLayoutSubcategory(cat, general, general.name)
     Settings.RegisterCanvasLayoutSubcategory(cat, bobberPage, bobberPage.name)
-    Settings.RegisterCanvasLayoutSubcategory(cat, lures, lures.name)
+    BJ.settingsLuresCategory = Settings.RegisterCanvasLayoutSubcategory(cat, lures, lures.name)
+    Settings.RegisterCanvasLayoutSubcategory(cat, sessionPage, sessionPage.name)
     BJ.settingsCategory = cat
   elseif InterfaceOptions_AddCategory then
     InterfaceOptions_AddCategory(overview)
     InterfaceOptions_AddCategory(general)
     InterfaceOptions_AddCategory(bobberPage)
     InterfaceOptions_AddCategory(lures)
+    InterfaceOptions_AddCategory(sessionPage)
+    BJ.optionsLuresPanel = lures
   end
 end
 
-function BJ:OpenOptions()
+--- Opens the options; page "lures" goes straight to the lure page (favourite lure).
+function BJ:OpenOptions(page)
   if InCombatLockdown() then BJ:Print(L["Not possible in combat."]) return end
   if Settings and Settings.OpenToCategory and BJ.settingsCategory then
-    Settings.OpenToCategory((BJ.settingsSubcategory or BJ.settingsCategory):GetID())
+    local target = page == "lures" and BJ.settingsLuresCategory or BJ.settingsSubcategory or BJ.settingsCategory
+    Settings.OpenToCategory(target:GetID())
   elseif InterfaceOptionsFrame_OpenToCategory then
-    InterfaceOptionsFrame_OpenToCategory(ADDON)
+    InterfaceOptionsFrame_OpenToCategory(page == "lures" and BJ.optionsLuresPanel or ADDON)
   end
+end
+
+--- Left click on the minimap button / compartment, /bob and the button of the overview: the fishing window of the game.
+function BJ:OpenFishingWindow()
+  if InCombatLockdown() then BJ:Print(L["Not possible in combat."]) return end
+  if not ns.Skill.OpenWindow() then BJ:Print(L["The fishing window could not be opened. Open it from the profession book."]) end
 end
 
 local m = BJ:RegisterModule("Options")

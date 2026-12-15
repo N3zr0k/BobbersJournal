@@ -24,7 +24,7 @@ function M.ShowTooltip(owner)
       GameTooltip:AddLine(" ")
     end)
   end
-  hint(GameTooltip, L["Left click"], L["Open the journal"])
+  hint(GameTooltip, L["Left click"], L["Open the fishing window"])
   hint(GameTooltip, L["Right click"], L["Open the options"])
   -- The cast hint (double right click etc.) comes last, with the blue info icon.
   local cast = BJ.modules.Cast
@@ -56,7 +56,7 @@ function M.HideTooltip()
 end
 
 local function onClick(_, mouseButton)
-  if mouseButton == "RightButton" then BJ:OpenOptions() else BJ.modules.Journal.Toggle() end
+  if mouseButton == "RightButton" then BJ:OpenOptions() else BJ:OpenFishingWindow() end
 end
 
 --- Show or hide the minimap button (option "minimap.hide")

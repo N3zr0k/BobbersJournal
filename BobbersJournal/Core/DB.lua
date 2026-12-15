@@ -58,12 +58,16 @@ function DB:Init(saved)
   raw.items = raw.items or {}
   raw.lures = raw.lures or {}
   raw.lureCatalog = raw.lureCatalog or {} -- [itemID] = bonus, filled by the in-game lure scan
+  raw.lureInfo = raw.lureInfo or {} -- [itemID] = { b = fishing bonus, r = skill required, d = duration text, g = true for equipment }, compared with the live tooltip each time it is loaded
+  raw.poleCatalog = raw.poleCatalog or {} -- [itemID] = true, fishing poles found by the in-game pole scan (item IDs only)
   raw.lureItems = raw.lureItems or {} -- [enchantID] = itemID of the lure that made it
   raw.buffs = raw.buffs or {}
   raw.priceSeen = raw.priceSeen or {} -- [itemID] = { price, day } the price last seen and the day it first showed up
+  raw.priceScans = raw.priceScans or {} -- [itemID] = { { time, price }, ... } one point per auction house scan (PriceHistory.lua)
   raw.prices = raw.prices or {} -- [itemID][day] = { lowest, highest, last } auction price samples in copper (PriceHistory.lua)
   raw.npcs = raw.npcs or {} -- [npcID] = { n = name, map = uiMapID, x, y, trainer = true, repair = true, offers = { [itemID] = { p, q, lim, cost, need } }, lessons = { { n, r, c, k, l } }, guid, details = { tip = tooltip lines, title, type, level, class, faction, sex, race, zoneText, subZone, options, services, loc, seen }, items = { [itemID] = category } }
   raw.recipes = raw.recipes or {} -- [recipeID] = { fish = { [itemID] = true } } profession recipes that use a fish; the name is in text.recipes
+  raw.fishSession = raw.fishSession or {} -- last fishing session and the day for the session window (Modules/SessionWindow.lua)
   raw.bookmarks = raw.bookmarks or {} -- ["fish:<itemID>" | "zone:<zoneKey>"] = true
   -- all texts are saved per client language; another language drops them (the numbers stay)
   local locale = GetLocale and GetLocale() or "?"

@@ -180,7 +180,8 @@ local function merchantOffer(index, needs)
   local o = {}
   if type(price) == "number" and price > 0 then o.p = price end
   if type(stack) == "number" and stack > 1 then o.q = stack end
-  if type(avail) == "number" and avail >= 0 then o.lim = avail end
+  -- limited stock (numAvailable -1 = unlimited): kept as "ltd" for good, so the item stays known when it is sold out later
+  if type(avail) == "number" and avail >= 0 then o.lim = avail o.ltd = true end
   local n = GetMerchantItemCostInfo and BJ.Clean(GetMerchantItemCostInfo(index)) or 0
   for j = 1, type(n) == "number" and n or 0 do
     local ok, _, value, link = pcall(GetMerchantItemCostItem, index, j)
@@ -224,21 +225,25 @@ local function category(itemID, name)
   if ns.Catalog.fish[itemID] then return "fish" end
 end
 
---- Wrong entries are never deleted silently: the player is asked first. Declined once = not asked again until the next login.
-local declined = {}
-local function askRemove(id, name, reason, apply)
-  if declined[id] or not StaticPopup_Show then return end
-  StaticPopupDialogs["BOBBERSJOURNAL_REMOVE"] = StaticPopupDialogs["BOBBERSJOURNAL_REMOVE"] or {
-    text = "%s", button1 = YES, button2 = NO, timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-    OnAccept = function(_, data) if data and data.apply then BJ.Protected("vendors", data.apply) end end,
-    OnCancel = function(_, data) if data then declined[data.id] = true end end,
-  }
-  StaticPopup_Show("BOBBERSJOURNAL_REMOVE", format(L["Bobber's Journal: %s no longer matches (%s). Remove the entry?"], name, reason), nil, {id = id, apply = apply})
-end
-
-local function scanMerchant()
+local retries = 0
+local scanMerchant
+function scanMerchant()
   local count = GetMerchantNumItems and GetMerchantNumItems() or 0
+  -- the window may be filled a moment late: with no items or missing item links nothing is saved, one more look follows
+  local complete = count > 0
+  for i = 1, count do
+    if type(GetMerchantItemLink(i)) ~= "string" then complete = false break end
+  end
+  if not complete then
+    if retries < 3 and C_Timer then
+      retries = retries + 1
+      C_Timer.After(0.7, function() BJ.Protected("vendors", scanMerchant) end)
+    end
+    return
+  end
+  retries = 0
   local items, offers, found = {}, {}, false
+  local npcIdNow = npcInfo()
   for i = 1, count do
     local link = GetMerchantItemLink(i)
     local itemID = type(link) == "string" and tonumber(link:match("item:(%d+)"))
@@ -257,45 +262,24 @@ local function scanMerchant()
       if not okTip then BJ.lastError = "vendors tip: " .. tostring(known) known, needs = false, {} end
       if cat == "recipe" and known then BJ.DB:SetRecipeKnown(itemID) end
       local okOffer, offer = pcall(merchantOffer, i, needs)
-      offers[itemID] = okOffer and offer or {}
+      offer = okOffer and offer or {}
+      local old = BJ.DB.raw.npcs[npcIdNow] and BJ.DB.raw.npcs[npcIdNow].offers
+      if old and old[itemID] and old[itemID].ltd then offer.ltd = true end
+      offers[itemID] = offer
     end
   end
   local id, info = npcInfo()
   BJ:Debug(format("vendors: merchant %s, %d items, fishing items found: %s", tostring(id), count, tostring(found)))
   if not id then return end
   local known = BJ.DB.raw.npcs[id]
-  local name = info.n or id
-  if not found then
-    -- nothing fishing-related: an entry from an earlier version is wrong; a teacher stays a teacher (only the items go)
-    if known and not known.trainer then
-      askRemove(id, name, L["no fishing items"], function()
-        BJ.DB:RemoveNPC(id)
-        BJ:Print(format(L["Removed wrong entry: %s"], name))
-      end)
-    elseif known and next(known.items or {}) ~= nil then
-      askRemove(id, name, format(L["%d items no longer count"], 0 + (function() local n = 0 for _ in pairs(known.items) do n = n + 1 end return n end)()), function()
-        known.items, known.offers = {}, nil
-        BJ:Print(format(L["Removed wrong entry: %s"], name))
-      end)
-    end
-    return
-  end
-  -- saved items that no longer count as fishing items
-  local stale = {}
-  for itemID in pairs(known and known.items or {}) do
-    if not items[itemID] then stale[#stale + 1] = itemID end
-  end
+  -- Recorded once: a vendor is checked at its first complete visit and marked (done). Later visits only add new fishing items
+  -- and refresh the prices; nothing is removed and nobody is asked. Wrong entries are removed by hand (BJ.DB:RemoveNPC).
+  if not found then return end
   info.items = items
   info.offers = offers
-  -- a vendor that repairs gear (only noted for vendors that are saved anyway)
   if CanMerchantRepair and CanMerchantRepair() then info.repair = true end
+  info.done = (known and known.done) or (time and time()) or true
   BJ.DB:AddNPC(id, info)
-  if #stale > 0 then
-    askRemove(id, name, format(L["%d items no longer count"], #stale), function()
-      for _, itemID in ipairs(stale) do known.items[itemID] = nil if known.offers then known.offers[itemID] = nil end end
-      BJ:Print(format(L["Removed wrong entry: %s"], name))
-    end)
-  end
   if not known then BJ:Print(format(L["Saved fishing vendor: %s"], info.n or id)) end
 end
 
@@ -343,6 +327,7 @@ local function saveTeacher(how, all)
   if not id then return end
   local list = lessons(all)
   if #list > 0 then info.lessons = list end
+  info.done = (BJ.DB.raw.npcs[id] and BJ.DB.raw.npcs[id].done) or (time and time()) or true
   local known = BJ.DB.raw.npcs[id] and BJ.DB.raw.npcs[id].trainer
   info.trainer = true
   BJ.DB:AddNPC(id, info)
@@ -365,8 +350,18 @@ local function stepName()
   if type(text) == "string" and text ~= "" then return text end
 end
 
---- final = the delayed second look: only then a saved teacher that is none is corrected (the list can arrive late)
+--- final = the delayed second look (the list can arrive late); a saved teacher is never removed automatically
 local function scanTrainer(final)
+  -- recorded once: a saved teacher with its lessons is not looked at again (an empty list may still be filled in)
+  do
+    local tid = UnitGUID and BJ.Clean(UnitGUID("npc"))
+    if type(tid) == "string" then
+      local kind, _, _, _, _, nid = strsplit("-", tid)
+      tid = kind == "Creature" and tonumber(nid) or nil
+    else tid = nil end
+    local saved = tid and BJ.DB.raw.npcs[tid]
+    if saved and saved.trainer and saved.lessons and #saved.lessons > 0 then return end
+  end
   local count = GetNumTrainerServices and GetNumTrainerServices() or 0
   local mention = npcMentionsFishing()
   local step = stepName()
@@ -378,18 +373,6 @@ local function scanTrainer(final)
   for i = 1, count do
     local name = serviceName(i)
     if mentions(name, words) then saveTeacher("service " .. name) return end
-  end
-  if final == true then
-    local id, info = npcInfo()
-    local known = id and BJ.DB.raw.npcs[id]
-    if known and known.trainer then
-      local name = info.n or id
-      askRemove(id, name, L["not a fishing teacher"], function()
-        known.trainer = nil
-        if next(known.items or {}) == nil then BJ.DB:RemoveNPC(id) end
-        BJ:Print(format(L["Removed wrong entry: %s"], name))
-      end)
-    end
   end
 end
 

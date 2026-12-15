@@ -92,7 +92,9 @@ local function num(v) v = BJ.Clean(v) return type(v) == "number" and v or nil en
 -- parent profession (the Fishing skill line) and the profession name count as well.
 function Skill.IsFishingLine(info)
   if type(info) ~= "table" then return false end
-  if info.profession == Enum.Profession.Fishing then return true end
+  -- (only when the client knows the enum: nil == nil would make every profession without a profession field "Fishing")
+  local fishingEnum = Enum and Enum.Profession and Enum.Profession.Fishing
+  if fishingEnum ~= nil and info.profession == fishingEnum then return true end
   local parent = C_TradeSkillUI.GetProfessionSkillLineID and C_TradeSkillUI.GetProfessionSkillLineID(Enum.Profession.Fishing)
   if parent and (info.parentProfessionID == parent or info.professionID == parent) then return true end
   local name = BJ.Clean(info.professionName)
@@ -193,4 +195,26 @@ function Skill.RetailStats()
       return out, num(info.baseSkill), num(info.bonusSkill)
     end
   end
+end
+
+--- Opens (or closes, when it is already open on Fishing) the profession window on the Fishing profession: Retail the
+-- fishing journal, Forever the fishing window. Returns false when the client could not be asked. Not tested in the game.
+function Skill.OpenWindow()
+  local frame = _G.ProfessionsFrame
+  if frame and frame.IsShown and frame:IsShown() then
+    local ok, fishing = pcall(Skill.IsFishingLine, frame.professionInfo)
+    if ok and fishing then HideUIPanel(frame) return true end
+  end
+  if not (C_TradeSkillUI and C_TradeSkillUI.OpenTradeSkill) then return false end
+  local ids = {}
+  pcall(function()
+    local parent = Enum and Enum.Profession and Enum.Profession.Fishing and C_TradeSkillUI.GetProfessionSkillLineID
+      and C_TradeSkillUI.GetProfessionSkillLineID(Enum.Profession.Fishing)
+    if type(parent) == "number" and parent > 0 then ids[#ids + 1] = parent end
+  end)
+  ids[#ids + 1] = Skill.LINE
+  for _, id in ipairs(ids) do
+    if pcall(C_TradeSkillUI.OpenTradeSkill, id) then return true end
+  end
+  return false
 end

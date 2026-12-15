@@ -3,6 +3,14 @@
 ## Notes: Fishing journal and fishing improvements.
 ## Notes-deDE: Angel-Tagebuch und Verbesserungen für den Beruf Angeln.
 ## Notes-frFR: Journal de pêche et améliorations pour la profession de pêche.
+## Notes-esES: Diario de pesca y mejoras para la profesión de pesca.
+## Notes-esMX: Diario de pesca y mejoras para la profesión de pesca.
+## Notes-itIT: Diario di pesca e miglioramenti per la professione Pesca.
+## Notes-ptBR: Diário de pesca e melhorias para a profissão de pesca.
+## Notes-ruRU: Журнал рыбной ловли и улучшения для профессии «Рыбная ловля».
+## Notes-koKR: 낚시 저널과 낚시 전문 기술 개선 기능.
+## Notes-zhCN: 钓鱼日志与钓鱼专业技能增强。
+## Notes-zhTW: 釣魚日誌與釣魚專業技能強化。
 ## Category: Professions
 ## Category-deDE: Berufe
 ## Category-esES: Profesiones
@@ -15,7 +23,7 @@
 ## Category-zhCN: 专业
 ## Category-zhTW: 專業技能
 ## Author: N3zr0k
-## Version: 1.0.9-latest.1
+## Version: 1.1.23-latest.1
 ## X-License: All rights reserved
 ## SavedVariables: BobbersJournal_Settings, BobbersJournal_DB
 ## X-Website: https://github.com/N3zr0k/BobbersJournal

@@ -14,9 +14,9 @@ local box -- our scroll box on the page of the game (see ensureBox)
 local function fishByName(name)
   local ids = {}
   for id, mask in pairs(ns.Catalog.fish) do
-    if Flavor.Matches(mask, Flavor.RETAIL) then ids[id] = true end
+    if Flavor.Matches(mask, Flavor.current) then ids[id] = true end
   end
-  for _, f in ipairs(BJ.API.GetFishList(Flavor.RETAIL)) do ids[f.itemID] = true end
+  for _, f in ipairs(BJ.API.GetFishList(Flavor.current)) do ids[f.itemID] = true end
   for id in pairs(ids) do
     if BJ.DB:ItemName(id) == name then return id end
   end
@@ -27,7 +27,7 @@ end
 local function preloadNames()
   if not (Item and Item.CreateFromItemID) then return end
   for id, mask in pairs(ns.Catalog.fish) do
-    if Flavor.Matches(mask, Flavor.RETAIL) and not BJ.DB:ItemName(id) then
+    if Flavor.Matches(mask, Flavor.current) and not BJ.DB:ItemName(id) then
       Item:CreateFromItemID(id):ContinueOnItemLoad(function() BJ.DB:ItemName(id) end)
     end
   end
@@ -42,7 +42,7 @@ local AQUA = ns.Colors.aquaHex -- headings of our own data (the game's own headi
 
 --- Section "Zones": names of the zones where the fish was caught (heading + lines), or nil.
 local function zonesText(itemID)
-  local zones = BJ.API.GetFishZones(itemID, Flavor.RETAIL)
+  local zones = BJ.API.GetFishZones(itemID, Flavor.current)
   if #zones == 0 then return nil end
   local lines = {AQUA .. L["Zones with catches:"] .. "|r"}
   for i = 1, math.min(#zones, MAX_ZONES) do lines[#lines + 1] = "- " .. BJ.API.GetZoneName(zones[i].zone) end
@@ -53,7 +53,7 @@ end
 local function ratesText(itemID)
   local API = BJ.API
   local mine, all = API.GetCaught(itemID, false), API.GetCaught(itemID, true)
-  local zones = API.GetFishZones(itemID, Flavor.RETAIL)
+  local zones = API.GetFishZones(itemID, Flavor.current)
   if all == 0 and #zones == 0 then return AQUA .. L["Caught:"] .. "|r\n" .. L["Not caught yet."] end
   local lines = {format("%s%s|r %d", AQUA, L["Caught:"], mine)}
   if #zones > 0 then
@@ -100,7 +100,7 @@ end
 local function fishRows(itemID)
   local API = BJ.API
   local mine, all = API.GetCaught(itemID, false), API.GetCaught(itemID, true)
-  local zones = API.GetFishZones(itemID, Flavor.RETAIL)
+  local zones = API.GetFishZones(itemID, Flavor.current)
   local rows = {{head = L["Caught:"], right = ns.Format.Count(mine)}}
   if all == 0 and #zones == 0 then rows[#rows + 1] = {left = L["Not caught yet."]} return rows end
   if #zones > 0 then
@@ -200,7 +200,7 @@ M.FishByName = function(name) return fishByName(name) end
 --- uiMapID of a zone by its name: our zones with data first, then every zone map of the game (listed once, lazily).
 local zoneNames
 local function zoneByName(name)
-  for _, z in ipairs(BJ.API.GetZoneList(Flavor.RETAIL)) do
+  for _, z in ipairs(BJ.API.GetZoneList(Flavor.current)) do
     if z.name == name then return z.zone end
   end
   if not zoneNames then
@@ -231,7 +231,7 @@ end
 --- The zone and all sub maps below it that have catch data (the game's zone pages cover them all).
 function M.Family(zone)
   local keys = {zone}
-  for _, z in ipairs(BJ.API.GetZoneList(Flavor.RETAIL)) do
+  for _, z in ipairs(BJ.API.GetZoneList(Flavor.current)) do
     if z.zone ~= zone and ancestors(z.zone)[zone] then keys[#keys + 1] = z.zone end
   end
   return keys
@@ -248,11 +248,11 @@ function M.ZoneData(zone)
     -- the zone's loot count is account wide and also covers imported data; every catch was a cast
     local caught = math.max(t.catch, API.GetZoneCatches(key))
     cast, catch = cast + math.max(t.cast, caught), catch + caught
-    for _, f in ipairs(API.GetZoneFish(key, Flavor.RETAIL)) do
+    for _, f in ipairs(API.GetZoneFish(key, Flavor.current)) do
       if not API.IsJunk(f.itemID) then drops[f.itemID] = (drops[f.itemID] or 0) + f.drops end
     end
     -- best spot per fish: the spot where it was caught most often (coordinates belong to the map of that spot)
-    for _, spot in ipairs(API.GetZoneSpots(key, nil, Flavor.RETAIL)) do
+    for _, spot in ipairs(API.GetZoneSpots(key, nil, Flavor.current)) do
       for id, n in pairs(spot.fish) do
         if not spots[id] or n > spots[id].n then spots[id] = {key = key, x = spot.x, y = spot.y, n = n} end
       end
@@ -741,7 +741,7 @@ function M.Probe()
   local zone = type(name) == "string" and not fishID and zoneByName(name)
   local extra = fishID and block(fishID) or (zone and (zoneBlock(zone))) or nil
   local known = {}
-  for _, z in ipairs(BJ.API.GetZoneList(Flavor.RETAIL)) do known[#known + 1] = z.zone .. "=" .. tostring(z.name) end
+  for _, z in ipairs(BJ.API.GetZoneList(Flavor.current)) do known[#known + 1] = z.zone .. "=" .. tostring(z.name) end
   local geo = "none"
   if box and box.native then
     geo = "scroll frame of the game, content " .. format("%.0fx%.0f", box.content:GetWidth() or 0, box.content:GetHeight() or 0)

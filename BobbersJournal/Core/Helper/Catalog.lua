@@ -12,6 +12,22 @@ function Catalog.Lures()
   local out = {}
   for id, bonus in pairs(ns.Lures and ns.Lures.KNOWN or {}) do out[id] = bonus end
   for id, bonus in pairs(ns.BJ.DB.raw and ns.BJ.DB.raw.lureCatalog or {}) do out[id] = bonus end
+  for id in pairs(ns.Lures and ns.Lures.NOT_LURES or {}) do out[id] = nil end
+  return out
+end
+
+--- itemIDs of all known fishing poles: found by the pole scan, seen at vendors, or carried right now.
+function Catalog.Poles()
+  local out = {}
+  local raw = ns.BJ.DB.raw
+  for id in pairs(raw and raw.poleCatalog or {}) do out[id] = true end
+  for _, n in pairs(raw and raw.npcs or {}) do
+    for id, cat in pairs(n.items or {}) do if cat == "pole" then out[id] = true end end
+  end
+  for _, n in pairs(Catalog.vendors) do
+    for id, cat in pairs(n.items or {}) do if cat == "pole" then out[id] = true end end
+  end
+  for id in pairs(ns.Lures and ns.Lures.NOT_LURES or {}) do out[id] = nil end
   return out
 end
 

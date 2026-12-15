@@ -8,7 +8,7 @@ Angel-Tagebuch und Verbesserungen für den Beruf Angeln in World of Warcraft (Wo
 
 ## Funktionen
 - **Fangdaten:** Würfe, Fänge, Fehlwürfe, Gebiet und Subzone, Koordinaten, Köder, Angelfertigkeit, Serverstunde, Angelzeit und Angelbuffs mit Quelle. Beifang wird mit Item-Klasse gespeichert.
-- **Journal im Buchdesign:** Fische, Müll, Köder, Gebiete, Händler und Lehrer. Links wird geblättert, rechts gibt es je Fisch die Seiten Info, Karte (wo er am meisten geangelt wurde) und Verkauf (Preise, Bestand, Rezepte, Preisverlauf über ein Jahr, wenn ein Preis-Addon installiert ist). Dazu Suche und Lesezeichen.
+- **Angelfenster statt eigenem Journal:** Linksklick auf das Minimap-Symbol, den Addon-Eintrag und `/bob` öffnen direkt das Berufefenster mit dem Angeln-Tab (Retail: Anglertagebuch, Forever: Angelfenster mit den Kategorien Geangelte Fische, Köder und Ausrüstung). Fische, Köder, Zonen, Preise und Statistik stehen dort.
 - **Auswerfen per Doppelklick oder Taste** (standardmäßig aus). Auf Forever optional mit Waffenwechsel: Waffen merken, Angel anlegen, nach 5 m oder nach dem Kampf zurück.
 - **Tooltip** am Zauber „Fischen“: Fertigkeit, Zähler und Fangliste der Zone. Retail zeigt zusätzlich die Fertigkeit je Erweiterung.
 - **Schwimmer-Anzeige:** transparent mit Logo, frei verschiebbar (Optionen → Position bearbeiten).
@@ -16,7 +16,7 @@ Angel-Tagebuch und Verbesserungen für den Beruf Angeln in World of Warcraft (Wo
 - **API für andere Addons:** `BobbersJournalAPI`, siehe `documentation/API.md`.
 
 ## Bedienung
-- `/bob` öffnet das Journal, `/bob options` die Einstellungen, `/bob probe` zeigt Fertigkeitsdaten für Fehlerberichte, `/bob export` listet Item-Daten zum Kopieren (Entwicklerwerkzeug).
+- `/bob` öffnet das Angelfenster, `/bob options` die Einstellungen, `/bob probe` zeigt Fertigkeitsdaten für Fehlerberichte, `/bob export` listet Item-Daten zum Kopieren (Entwicklerwerkzeug).
 - Taste fürs Auswerfen: Optionen → Tastaturbelegung → AddOns.
 
 ## Installation

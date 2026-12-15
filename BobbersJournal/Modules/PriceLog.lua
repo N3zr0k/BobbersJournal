@@ -19,6 +19,7 @@ function M:OnEnable()
       if ns.Prices.HasAuctionAddon() then
         -- after a visit the price may be fresher than the 10 minute rule allows
         for _, f in ipairs(BJ.API.GetFishList()) do ns.PriceHistory.Record(f.itemID) end
+        BJ:Fire("PRICES") -- the fish list of the profession window reads coin and arrows again
       end
     end) end
   end)

@@ -12,7 +12,6 @@ local M = BJ:RegisterModule("Cast")
 local KEY = "fishing"
 local MAIN, OFF = Gear.MAIN_HAND, Gear.OFF_HAND
 local RADIUS, TICK = 5, 0.2 -- metres, seconds per movement check
-local EXTERNAL = {"FishingBuddy", "BetterFishing"} -- if loaded they cast and swap themselves
 
 local bag = C_Container or {}
 local api = {
@@ -43,15 +42,90 @@ end
 
 function M.Modifier() local v = opt("modifier") return BJ.DoubleClick.MODIFIERS[v] and v or "SHIFT" end
 function M.Button() return opt("button") or "RightButton" end
+--- Cast method: "both" (click and key), "click" (double click only) or "key" (key binding only).
+function M.Method() local v = opt("method") return (v == "click" or v == "key") and v or "both" end
+local function clickOn() return M.Enabled() and M.Method() ~= "key" end
 
---- Name of a loaded addon that does the same, else nil. Checked on every use: load order is arbitrary.
-function M.BlockedBy()
-  if not api.IsAddOnLoaded then return nil end
-  for _, name in ipairs(EXTERNAL) do
-    local ok, loaded = pcall(api.IsAddOnLoaded, name)
-    if ok and (loaded == true or loaded == 1) then return name end
+-- Other fishing addons with their own cast shortcut are found by exact name or by a pattern on name/title.
+-- Add new ones here (lower case patterns). Detection happens once after login (all addons are loaded then).
+local EXTERNAL_PATTERNS = {"^fishingbuddy", "^betterfishing", "allforone.*fish", "fish.*allforone"}
+local detected
+
+local function addonInfo(i)
+  if C_AddOns and C_AddOns.GetAddOnInfo then
+    local ok, a, b = pcall(C_AddOns.GetAddOnInfo, i)
+    if ok and type(a) == "table" then return a.name, a.title end
+    if ok then return a, b end
+  elseif GetAddOnInfo then
+    local ok, a, b = pcall(GetAddOnInfo, i)
+    if ok then return a, b end
   end
 end
+
+--- Names of the loaded addons that offer their own fishing shortcut (cached; BJ.Cast.Rescan() after a change).
+function M.Detected()
+  if detected then return detected end
+  detected = {}
+  if not api.IsAddOnLoaded then return detected end
+  local count = (C_AddOns and C_AddOns.GetNumAddOns and C_AddOns.GetNumAddOns()) or (GetNumAddOns and GetNumAddOns()) or 0
+  for i = 1, count do
+    local name, title = addonInfo(i)
+    if type(name) == "string" and name ~= "BobbersJournal" then
+      local hay = (name .. " " .. (type(title) == "string" and title:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") or "")):lower()
+      for _, pat in ipairs(EXTERNAL_PATTERNS) do
+        if hay:find(pat) or name:lower():find(pat) then
+          local ok, loaded = pcall(api.IsAddOnLoaded, name)
+          if ok and (loaded == true or loaded == 1) then detected[#detected + 1] = name end
+          break
+        end
+      end
+    end
+  end
+  return detected
+end
+function M.Rescan() detected = nil end
+
+-- Decision per detected addon (global setting castConflict[name] = "keep" | "off"); none yet: ask.
+local function decisions() BJ.settings.castConflict = BJ.settings.castConflict or {} return BJ.settings.castConflict end
+
+--- Name of a detected addon that has priority, else nil. "off": our shortcut is off. Not answered yet: off while casting is on.
+function M.BlockedBy()
+  for _, name in ipairs(M.Detected()) do
+    local d = BJ.settings and BJ.settings.castConflict and BJ.settings.castConflict[name]
+    if d == "off" or (d == nil and opt("enabled") == true) then return name end
+  end
+end
+
+--- Asks (one popup per addon, one after the other) whether the shortcut of Bobber's Journal stays active.
+function M.AskConflicts()
+  if opt("enabled") ~= true or not StaticPopup_Show or InCombatLockdown() then return end
+  for _, name in ipairs(M.Detected()) do
+    if decisions()[name] == nil then
+      StaticPopup_Show("BOBBERSJOURNAL_CASTCONFLICT", name, nil, name)
+      return
+    end
+  end
+end
+
+--- Forget all answers; the questions come again (at once if casting is on).
+function M.ResetConflicts()
+  BJ.settings.castConflict = {}
+  M.AskConflicts()
+end
+
+local function answer(name, value)
+  decisions()[name] = value
+  if C_Timer then C_Timer.After(0.3, M.AskConflicts) else M.AskConflicts() end
+end
+
+StaticPopupDialogs["BOBBERSJOURNAL_CASTCONFLICT"] = {
+  text = L["%s is installed and also offers a fishing shortcut. Keep the shortcut of Bobber's Journal active?"],
+  button1 = L["Keep active"],
+  button2 = L["Turn off"],
+  OnAccept = function(_, name) answer(name, "keep") end,
+  OnCancel = function(_, name, reason) if reason == "clicked" then answer(name, "off") end end,
+  timeout = 0, whileDead = true, hideOnEscape = false, preferredIndex = 3,
+}
 
 -- Name of a loaded weapon swap addon of BetterFishing (its swap is used instead of ours), else nil.
 local SWAP_EXTERNAL = {"BetterFishing_WeaponSwap", "BetterFishingWeaponSwap", "BetterFishing WeaponSwap"}
@@ -64,6 +138,11 @@ function M.SwapBlockedBy()
 end
 
 function M.Enabled() return opt("enabled") == true and not M.BlockedBy() end
+
+--- "Not enough bag space to put away your weapons. 1 additional bag slot needed." (singular / plural)
+function M.NoSpaceText(missing)
+  return L["Not enough bag space to put away your weapons."] .. " " .. (missing == 1 and L["1 additional bag slot needed."] or format(L["%d additional bag slots needed."], missing))
+end
 
 local function findPole()
   if not (api.GetContainerNumSlots and api.GetContainerItemID) then return nil end
@@ -102,13 +181,33 @@ function M.RestoreWeapons()
   if not s then stopWatching() return end
   if api.InCombatLockdown() then M.restorePending = true return end
   M.restorePending = nil
-  -- Main hand first, otherwise a two-hander takes the off hand away again
-  for _, slot in ipairs({MAIN, OFF}) do
-    if s[slot] then api.EquipItemByName(s[slot], slot) end
+  -- the swap was done with the equipment manager: back with the set "Default"
+  if s.set then
+    BJ.DB:Char().savedWeapons = nil
+    moved = 0
+    stopWatching()
+    local GS = BJ.modules.GearSets
+    if GS then GS.Use(GS.DefaultName()) end
+    return
   end
+  -- Main hand first, otherwise a two-hander takes the off hand away again
+  if s[MAIN] then api.EquipItemByName(s[MAIN], MAIN) end
   BJ.DB:Char().savedWeapons = nil
   moved = 0
   stopWatching()
+  -- Equipping is asynchronous: while the two-handed pole is still in the main hand the game refuses the off hand
+  -- (dual wield). So the off hand is retried until it sits in its slot.
+  local off, hadMain = s[OFF], s[MAIN] ~= nil
+  if off then
+    local tries = 0
+    local function equipOff()
+      tries = tries + 1
+      if api.GetInventoryItemLink("player", OFF) or tries > 10 or api.InCombatLockdown() then return end
+      if not (hadMain and Gear.IsPoleEquipped()) then api.EquipItemByName(off, OFF) end
+      if C_Timer and C_Timer.After then C_Timer.After(0.3, equipOff) end
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(0.3, equipOff) else api.EquipItemByName(off, OFF) end
+  end
 end
 
 local function watch()
@@ -126,11 +225,42 @@ function M.PreparePole()
   if Gear.IsPoleEquipped() then moved = 0 return true end
   if api.InCombatLockdown() then api.Alert(L["You cannot change your weapons in combat."]) return false end
 
+  -- the equipment manager set "Fishing" exists (saved with the first pole): the swap uses it and the set "Default"
+  local GS = BJ.modules.GearSets
+  -- (the gear worn right now, no pole in hand, is saved as "Default" first: the way back is always the gear of this moment)
+  if GS and GS.Available() and GS.ID(GS.FishingName()) then
+    -- one swap at a time: a double click calls this twice, the second call changes nothing and says nothing
+    local now = GetTime and GetTime() or 0
+    if M.setSwapAt and now - M.setSwapAt < 3 then return false end
+    -- the items that leave their slots need room in the bags (otherwise the game itself refuses: "Equipment swap failed")
+    local needed, free = GS.SlotsNeeded(GS.FishingName()), freeSlots()
+    if free < needed then
+      M.setSwapAt = now
+      api.Alert(M.NoSpaceText(needed - free))
+      return false
+    end
+    if GS.Save(GS.DefaultName(), true) and GS.Use(GS.FishingName()) then
+      M.setSwapAt = now
+      local char = BJ.DB:Char()
+      if not char.savedWeapons then char.savedWeapons = {set = true} end
+      moved = 0
+      watch()
+      -- the message only when the pole is really in hand a moment later (the swap is asynchronous and can still fail)
+      if C_Timer and C_Timer.After then
+        C_Timer.After(0.6, function()
+          if Gear.IsPoleEquipped() then api.Notice(M.EquippedText())
+          elseif BJ.DB:Char().savedWeapons and BJ.DB:Char().savedWeapons.set then BJ.DB:Char().savedWeapons = nil stopWatching() end
+        end)
+      end
+      return false
+    end
+  end
+
   local container, _, poleID = findPole()
   if not container then api.Alert(L["No fishing pole found in your bags."]) return false end
   local needed, free = slotsNeeded(), freeSlots()
   if free < needed then
-    api.Alert(format(L["Not enough bag space to put away your weapons. Additional space needed: %d."], needed - free))
+    api.Alert(M.NoSpaceText(needed - free))
     return false
   end
   -- Never overwrite what is remembered: those are the original weapons
@@ -141,7 +271,7 @@ function M.PreparePole()
   moved = 0
   api.EquipItemByName(poleID)
   watch()
-  api.Notice(L["Fishing rod equipped. Double right click again to cast."])
+  api.Notice(M.EquippedText())
   return false
 end
 
@@ -319,24 +449,39 @@ end
 function M:OnEnable()
   BJ.DoubleClick.Register(KEY, {
     modifier = M.Modifier, button = M.Button, priority = 10, when = {standing = true},
-    Match = M.Enabled, Prepare = prepare,
+    Match = clickOn, Prepare = prepare,
   })
   BJ:RegisterEvent("PLAYER_REGEN_ENABLED", "cast", function() if M.restorePending then M.RestoreWeapons() end end)
   -- Attacked: equipment is locked in combat, so the weapons come back the moment combat ends.
   BJ:RegisterEvent("PLAYER_REGEN_DISABLED", "cast", function() if saved() then M.restorePending = true end end)
   M.CreateKeyButton()
   M.EnableReelKey()
+  -- everything is loaded after login: look for other fishing shortcuts and ask once per addon
+  if C_Timer then C_Timer.After(5, function() M.Rescan() M.AskConflicts() end) end
   requestToyData()
   BJ:RegisterEvent("PLAYER_ENTERING_WORLD", "cast.toy", requestToyData)
   if saved() then watch() end -- after login/reload, keep watching while weapons are still remembered
 end
 
+--- The way to cast as set in the options: "Shift + Double right click", the bound key, or both ("... / ...").
+function M.ShortcutOnly()
+  local method = M.Method()
+  local text = method ~= "key" and BJ.DoubleClick:Text(KEY) or nil
+  local key = method ~= "click" and M.BoundKey() or nil
+  if text and key then return text .. " / " .. key end
+  return text or key
+end
+
 --- Tooltip text: "Shift + Double right click to cast the fishing rod"
 function M.ShortcutText()
-  local text = BJ.DoubleClick:Text(KEY)
-  local key = M.BoundKey()
-  if key then text = text .. " / " .. key end
-  return format(L["%s to cast the fishing rod"], text)
+  return format(L["%s to cast the fishing rod"], M.ShortcutOnly() or "")
+end
+
+--- Message after the pole was put on: names the configured way to cast (double click with its modifier and button, key, or both).
+function M.EquippedText()
+  local how = M.ShortcutOnly()
+  if not how or how == "" then return L["Fishing rod equipped."] end
+  return L["Fishing rod equipped."] .. " " .. format(L["%s to cast the fishing rod"], how)
 end
 
 
@@ -349,7 +494,7 @@ function M.CreateKeyButton()
   keyButton:RegisterForClicks("AnyDown", "AnyUp")
   local prepared
   keyButton:SetScript("PreClick", function(self)
-    if api.InCombatLockdown() or not M.Enabled() then
+    if api.InCombatLockdown() or not M.Enabled() or M.Method() == "click" then
       for _, a in ipairs({"type", "spell", "macrotext"}) do self:SetAttribute(a, nil) end
       return
     end
@@ -406,5 +551,5 @@ function M.BoundKey()
 end
 
 -- Names in the Key Bindings window
-BINDING_HEADER_BOBBERSJOURNAL = L["ADDON_NAME"]
-_G["BINDING_NAME_CLICK BobbersJournalCastButton:LeftButton"] = L["Cast the fishing rod"]
+BINDING_HEADER_BOBBERSJOURNAL = "|cff4da6ffBobber's Journal|r"
+_G["BINDING_NAME_CLICK BobbersJournalCastButton:LeftButton"] = L["Fishing: cast the rod (and reel in)"]

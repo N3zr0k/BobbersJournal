@@ -3,6 +3,14 @@
   <Script file="Locales\enUS.lua"/>
   <Script file="Locales\deDE.lua"/>
   <Script file="Locales\frFR.lua"/>
+  <Script file="Locales\esES.lua"/>
+  <Script file="Locales\esMX.lua"/>
+  <Script file="Locales\itIT.lua"/>
+  <Script file="Locales\ptBR.lua"/>
+  <Script file="Locales\ruRU.lua"/>
+  <Script file="Locales\koKR.lua"/>
+  <Script file="Locales\zhCN.lua"/>
+  <Script file="Locales\zhTW.lua"/>
   <Script file="Core\Helper\Colors.lua"/>
   <Script file="Core\Helper\Format.lua"/>
   <Script file="Core\Helper\Icons.lua"/>
@@ -27,6 +35,7 @@
   <Script file="Modules\Data\Forever\Recipes.lua"/>
   <Script file="Core\API.lua"/>
   <Script file="Modules\DoubleClick.lua"/>
+  <Script file="Modules\GearSets.lua"/>
   <Script file="Modules\Cast.lua"/>
   <Script file="Modules\Buffs.lua"/>
   <Script file="Modules\Lures.lua"/>
@@ -39,9 +48,9 @@
   <Script file="Modules\ZoneMap.lua"/>
   <Script file="Modules\PriceChart.lua"/>
   <Script file="Modules\PriceLog.lua"/>
-  <Script file="Modules\Journal.lua"/>
   <Script file="Modules\Tooltip.lua"/>
   <Script file="Modules\Bobber.lua"/>
+  <Script file="Modules\SessionWindow.lua"/>
   <Script file="Modules\Diary.lua"/>
   <Script file="Modules\DiaryList.lua"/>
   <Script file="Modules\SkillBar.lua"/>

@@ -44,16 +44,72 @@ function PH.Record(itemID)
     t[day] = {price, price, price}
   end
   for k in pairs(t) do if k < day - KEEP then t[k] = nil end end
+  -- one point per scan: with a scan time from the price addon a new time is a new scan, without it a changed price is
+  local scans = ns.BJ.DB.raw.priceScans
+  if scans then
+    local stamp, exact = P.AuctionStamp(itemID)
+    local now = (GetServerTime and GetServerTime()) or time()
+    local at = stamp or now
+    local pts = scans[itemID] or {}
+    scans[itemID] = pts
+    local last = pts[#pts]
+    if not last or (exact and at > last[1] + 60) or (not exact and last[2] ~= price) then
+      pts[#pts + 1] = {at, price}
+      while pts[1] and pts[1][1] < now - KEEP * DAY do table.remove(pts, 1) end
+    end
+  end
   return true
 end
 
---- Notes the price of every fish this character knows (at most once in 10 minutes).
-local lastAll = 0
-function PH.RecordAll()
-  local now = GetTime and GetTime() or 0
-  if lastAll > 0 and now - lastAll < 600 then return end
-  lastAll = now
-  for _, f in ipairs(ns.BJ.API.GetFishList()) do PH.Record(f.itemID) end
+--- Points of the chart, oldest first: { {time, price}, ... }: one per day with a scan (the newest scan of that day), plus one per older day that has only
+--- the daily sample (the last price of the day), so history from before the scan points was saved is kept.
+function PH.Points(itemID, days)
+  local raw = ns.BJ.DB.raw
+  local from = ((GetServerTime and GetServerTime()) or time()) - (days or 365) * DAY
+  local out, covered = {}, {}
+  -- several scans on one day: only the newest one counts, the others are ignored
+  local newest = {}
+  for _, p in ipairs(raw and raw.priceScans and raw.priceScans[itemID] or {}) do
+    if p[1] >= from then
+      local d = PH.Day(p[1])
+      if not newest[d] or p[1] >= newest[d][1] then newest[d] = p end
+    end
+  end
+  for d, p in pairs(newest) do
+    out[#out + 1] = {p[1], p[2]}
+    covered[d] = true
+  end
+  for _, e in ipairs(PH.Series(itemID, days or 365)) do
+    if not covered[e.day] then out[#out + 1] = {PH.Time(e.day) + DAY / 2, e.last} end
+  end
+  table.sort(out, function(a, b) return a[1] < b[1] end)
+  return out
+end
+
+--- Direction of the price against the scan of the day before (the newest scan of the last earlier day with one), only when the
+--- last scan took place today: 1 = up, -1 = down, 0 = same, nil = unknown (no scan today or nothing to compare with). (Several scans on one day count as one: the newest.)
+function PH.Trend(itemID)
+  local raw = ns.BJ.DB.raw
+  local pts = raw and raw.priceScans and raw.priceScans[itemID]
+  if not pts or #pts < 1 then return nil end
+  local last = pts[#pts]
+  local today = PH.Day()
+  if PH.Day(last[1]) ~= today then return nil end
+  for i = #pts - 1, 1, -1 do
+    if PH.Day(pts[i][1]) < today then -- the newest scan of an earlier day
+      if last[2] > pts[i][2] then return 1 elseif last[2] < pts[i][2] then return -1 end
+      return 0
+    end
+  end
+  -- no scan point on an earlier day (older history): the last daily price before today
+  local series = PH.Series(itemID, 365)
+  for i = #series, 1, -1 do
+    if series[i].day < today then
+      if last[2] > series[i].last then return 1 elseif last[2] < series[i].last then return -1 end
+      return 0
+    end
+  end
+  return nil
 end
 
 --- Days with data, oldest first: { {day, lo, hi, last}, ... } for the last `days` days.

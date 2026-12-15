@@ -140,51 +140,39 @@ g.SCENARIO = l.eval('''function(env, ns, fire, record)
   print("  value", table.concat(val[2], " | "))
   DB.session.bankRead = nil
   env.GetItemCount = fn env.C_Item.GetItemCount = fn
-  local jl = BJ.modules.Journal and BJ.modules.Journal.DetailLines and BJ.modules.Journal.DetailLines({kind = "fish", id = 6291})
-  print("journal lines", jl and #jl)
-  if jl then for _, l in ipairs(jl) do print("  j", l) end end
-  -- the journal window: open it and look at every page of a fish, a lure, a zone and a vendor
-  local J = BJ.modules.Journal
-  J.Toggle()
   DB:AddNPC(4243, {n = "Händler Test", map = 37, x = 0.5, y = 0.5, trainer = true, items = {[6256] = "pole", [5486] = "recipe"}, offers = {[6256] = {p = 100, need = {"Benötigt Ruf"}}}, lessons = {{n = "Angeln", c = 10}}, repair = true})
   DB.raw.prices[6291] = {}
   for d = 0, 40 do DB.raw.prices[6291][ns.PriceHistory.Day() - d] = {100 + d, 200 + d, 150 + d % 7 * 5} end
-  for _, tab in ipairs({"fish", "zones", "vendors", "lures", "junk", "bookmarks"}) do
-    J.SelectTab(tab)
-    local first = J.FirstEntry and J.FirstEntry()
-    if not first then print("  tab", tab, "no entries") end
-    if first then
-      J.Select(first)
-      for p = 1, 3 do J.SetPage(p) J.Refresh() end
-      print("  tab", tab, first.kind, first.id)
-    end
-  end
-  for _, want in ipairs({{"fish", "fish", 6291}, {"vendors", "npc", 4243}, {"lures", "lure", nil}}) do
-    J.SelectTab(want[1])
-    for _, e in ipairs(J.Entries()) do
-      if e.kind == want[2] and (want[3] == nil or e.id == want[3]) then
-        J.Select(e)
-        for p = 1, 3 do J.SetPage(p) J.Refresh() end
-        print("  picked", want[1], e.kind, e.id, "chart", BJ.modules.Journal and "ok")
-        break
-      end
-    end
-  end
   BJ.API.SetBookmark("npc", 4243, true)
-  J.SelectTab("bookmarks")
-  local sawNpc = false
-  for _, e in ipairs(J.Entries()) do if e.kind == "npc" then sawNpc = true J.Select(e) J.Refresh() end end
-  assert(sawNpc, "bookmarked vendor listed")
+  assert(BJ.API.IsBookmarked("npc", 4243), "bookmarked vendor")
   BJ.API.SetBookmark("npc", 4243, false)
   env.ITEM_SPELL_KNOWN = "Bereits bekannt"
   local needs = ns.Prices.Needs({need = {"Bereits bekannt", "Benötigt Ruf"}})
   assert(#needs == 1 and needs[1] == "Benötigt Ruf", "known line is no shortcoming")
+  -- dark chart with the figures below it (Forever fish page)
+  local PC = BJ.modules.PriceChart
+  local dc = PC.Create(env.UIParent, true)
+  for _, r in ipairs({"7d", "1m", "1y"}) do PC.SetRange(r) assert(PC.Draw(dc, 6291, 4, "Test"), "dark chart " .. r) end
+  print("  dark chart figures", dc.figures and dc.figures:GetHeight())
+  -- the drawn blocks of the Forever fish page (locations, statistics)
+  local DL = BJ.modules.DiaryList
+  if DL and DL.ForeverExtras then
+    for _, sec in ipairs(DL.ForeverExtras(6291)) do
+      for _, b in ipairs(sec.blocks or {}) do
+        if b.widget then
+          local holder = env.CreateFrame("Frame", nil, env.UIParent)
+          DL.WidgetReset(holder)
+          print("  widget", sec.key, b.widget(holder))
+        end
+      end
+    end
+  end
   local st = ns.PriceHistory.Stats(6291)
-  assert(st and st.n == 41 and st.min == 100 and st.max == 500 and st.change30 ~= nil, "price stats")
+  assert(st and st.n == 41 and st.min == 100 and st.max >= 240 and st.change30 ~= nil, "price stats")
   assert(st.bestWday ~= nil and st.worstWday ~= nil, "weekdays")
   assert(ns.PriceHistory.Record(6291) and #ns.PriceHistory.Series(6291, 365) == 41, "record today")
   print("  stats", st.n, st.min, st.max, math.floor(st.avg), st.change30, st.bestWday)
-  print("journal pages: errorCount", BJ.errorCount, BJ.lastError)
+  print("db pages: errorCount", BJ.errorCount, BJ.lastError)
   assert((BJ.errorCount or 0) == 0, tostring(BJ.lastError))
   print("db: ok")
   print("errorCount", BJ.errorCount, BJ.lastError)

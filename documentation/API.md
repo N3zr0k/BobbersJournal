@@ -14,7 +14,7 @@ Koordinaten sind kartennormiert (0..1).
 | `GetZoneCatches(zone)` | Beutefenster der Zone (Nenner der Chance) |
 | `GetCaught(itemID, allChars)` | gefangene Menge |
 | `GetTotals(zone)` | `{cast, catch, abort}` des Charakters |
-| `Listen(fn)` | `fn("CATCH", zone, {[itemID]=qty})` / `fn("CAST", zone, outcome)` |
+| `Listen(fn)` | `fn("CATCH", zone, {[itemID]=qty})` / `fn("CAST", zone, outcome)` / `fn("PRICES")` (auction prices noted anew) |
 
 Stand: ungetestet im Spiel (nur Mock-Test).
 

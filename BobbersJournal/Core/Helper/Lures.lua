@@ -6,9 +6,14 @@ ns.Lures = Lures
 
 local WEAPON, ARMOR, CONTAINER = 2, 4, 1 -- item classes that are never lures
 -- Tooltip names the fishing skill only as a requirement
-local NOT_LURES = {[279967] = true}
+local NOT_LURES = {
+  [279967] = true,
+  [273495] = true, -- PTR item, disabled for now (remove this line to list it again)
+}
+Lures.NOT_LURES = NOT_LURES -- also keeps these IDs out of the lists (Catalog.Lures, Catalog.Poles), even when saved by an earlier scan
 local KNOWN = {[6529] = 25, [6530] = 50, [6532] = 75, [6533] = 100, [6811] = 50, [7307] = 75, [34861] = 100}
 Lures.KNOWN = KNOWN
+Lures.ENCHANTS = {} -- item IDs that are always listed as enchantments (add by hand if the tooltip test is wrong)
 
 local bag = C_Container or {}
 local api = {
@@ -105,6 +110,21 @@ local function requiredSkill(lines)
   end
 end
 
+--- Fishing skill a tooltip line demands ("Requires Fishing (100)"), nil when the line is no such requirement.
+function Lures.RequirementOf(text)
+  local pattern = requirementPattern()
+  return pattern and type(text) == "string" and tonumber(text:match(pattern)) or nil
+end
+
+--- Does the character reach the fishing skill `need` (rank plus modifier)? true when the skill is unknown.
+function Lures.Reaches(need)
+  local rank, _, mod
+  if ns.Skill and ns.Skill.Info then rank, _, mod = ns.Skill.Info() end
+  rank = tonumber(ns.BJ.Clean(rank))
+  if not rank then return true end
+  return rank + (tonumber(ns.BJ.Clean(mod)) or 0) >= need
+end
+
 --- false when the lure demands a higher fishing skill than the character has (rank plus modifier); true when unknown.
 function Lures.Usable(container, slot)
   if not (container and slot) then return true end
@@ -115,6 +135,46 @@ function Lures.Usable(container, slot)
   rank = tonumber(ns.BJ.Clean(rank))
   if not rank then return true end
   return rank + (tonumber(ns.BJ.Clean(mod)) or 0) >= need
+end
+
+-- First letters of the word "Enchanting" in the client language (spell 7411 and the global), lower case, at most 6 characters.
+local enchantStems
+local function enchantWords()
+  if enchantStems then return enchantStems end
+  enchantStems = {}
+  local names = {_G.ENCHANTING}
+  local spell = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(7411) or (GetSpellInfo and GetSpellInfo(7411))
+  names[#names + 1] = spell
+  for _, name in ipairs(names) do
+    if type(name) == "string" and name ~= "" then
+      local stem, n = "", 0
+      for ch in name:lower():gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        if n >= 6 then break end
+        stem, n = stem .. ch, n + 1
+      end
+      if stem ~= "" then enchantStems[#enchantStems + 1] = stem end
+    end
+  end
+  return enchantStems
+end
+
+--- true when the item is an enchantment and no lure: its tooltip talks about enchanting (needs the item data, see DB:ItemTooltip).
+function Lures.IsEnchant(itemID)
+  if Lures.ENCHANTS[itemID] then return true end
+  -- Blizzard names enchantments "Slot - Effect" ("Handschuhe - Angeln"); no lure is called that
+  local name = ns.BJ.DB:ItemName(itemID)
+  if type(name) == "string" and name:find(" - ", 1, true) then return true end
+  local lines = ns.BJ.DB:ItemTooltip(itemID)
+  if not lines then return false end
+  for _, line in ipairs(lines) do
+    local text = type(line.text) == "string" and line.text:lower()
+    if text then
+      for _, stem in ipairs(enchantWords()) do
+        if text:find(stem, 1, true) then return true end
+      end
+    end
+  end
+  return false
 end
 
 --- Skill bonus of the item, nil when it is no lure. container/slot are needed for unknown items (tooltip).
@@ -196,6 +256,66 @@ function Lures.BonusByID(itemID)
     end
   end
   return bonusFromLines(lines, stem())
+end
+
+--- Duration in a tooltip line: found with the game's own duration formats (INT_SPELL_DURATION_MIN "%d Min." and so on), so it works
+--- in every language. Returns the text as written ("10 Min."), nil when the line has none.
+local durationPatterns
+function Lures.DurationOf(text)
+  if type(text) ~= "string" then return nil end
+  if not durationPatterns then
+    durationPatterns = {}
+    for _, name in ipairs({"INT_SPELL_DURATION_DAYS", "INT_SPELL_DURATION_HOURS", "INT_SPELL_DURATION_MIN", "INT_SPELL_DURATION_SEC",
+      "SPELL_DURATION_DAYS", "SPELL_DURATION_HOURS", "SPELL_DURATION_MIN", "SPELL_DURATION_SEC"}) do
+      local fmt = _G[name]
+      if type(fmt) == "string" and fmt ~= "" then
+        local pat = fmt:gsub("%%[%d%$%.]*[dgf]", "\1"):gsub("[%^%$%(%)%.%[%]%*%+%-%?%%]", "%%%0"):gsub("\1", "[%%d%%.,]+")
+        durationPatterns[#durationPatterns + 1] = pat
+      end
+    end
+  end
+  for _, pat in ipairs(durationPatterns) do
+    local a, b = text:find(pat)
+    if a then
+      -- the whole unit word: the game's format may be the short form ("10 min") while the tooltip writes "10 minutes" / "10 Minuten"
+      local tail = text:match("^[%a\128-\255]*", b + 1) or ""
+      return (text:sub(a, b) .. tail)
+    end
+  end
+  return nil
+end
+
+--- Reads the live tooltip of the item (only when its data is loaded), takes bonus, required skill and duration out of it, compares
+--- them with what is saved (DB.lureInfo) and saves them when they are new or changed. Returns true when something was saved or changed.
+function Lures.Refresh(itemID)
+  local raw = ns.BJ.DB.raw
+  if not (raw and raw.lureInfo and C_TooltipInfo and C_TooltipInfo.GetItemByID) then return false end
+  if C_Item and C_Item.IsItemDataCachedByID and not C_Item.IsItemDataCachedByID(itemID) then return false end
+  local ok, data = pcall(C_TooltipInfo.GetItemByID, itemID)
+  if not (ok and type(data) == "table" and type(data.lines) == "table" and #data.lines > 1) then return false end
+  if TooltipUtil and TooltipUtil.SurfaceArgs then -- (some clients deliver the text only after this, see DB:ItemTooltip)
+    pcall(TooltipUtil.SurfaceArgs, data)
+    for _, line in ipairs(data.lines) do pcall(TooltipUtil.SurfaceArgs, line) end
+  end
+  local lines = {}
+  for i, line in ipairs(data.lines) do
+    local text = type(line) == "table" and ns.BJ.Clean(line.leftText)
+    if type(text) == "string" and text ~= "" and i > 1 then lines[#lines + 1] = text end
+  end
+  if #lines == 0 then return false end
+  local new = {b = KNOWN[itemID] or bonusFromLines(lines, stem()), r = requiredSkill(lines)}
+  for _, text in ipairs(lines) do
+    local d = Lures.DurationOf(text)
+    if d then new.d = d break end
+  end
+  local old = raw.lureInfo[itemID]
+  new.g = (ns.Catalog and ns.Catalog.Poles()[itemID]) or Lures.IsEnchant(itemID) or nil
+  if old and old.b == new.b and old.r == new.r and old.d == new.d and old.g == new.g then return false end
+  -- a bonus that came out of the live tooltip also updates the lure list (not for equipment: those are listed by their own catalogue)
+  if new.b and raw.lureCatalog and raw.lureCatalog[itemID] and raw.lureCatalog[itemID] ~= new.b then raw.lureCatalog[itemID] = new.b end
+  raw.lureInfo[itemID] = new
+  ns.BJ:Debug(format("lure info %d: bonus %s, requires %s, duration %s%s (%s)", itemID, tostring(new.b), tostring(new.r), tostring(new.d), new.g and ", equipment" or "", old and "changed" or "new"))
+  return true
 end
 
 -- Lure inventory: filled once after login/reload (Prefill), scanned again at the first cast or lure of the session

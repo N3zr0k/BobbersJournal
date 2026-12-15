@@ -199,7 +199,7 @@ function API.GetTotals(zone, account)
   return {cast = s.cast or 0, catch = s.catch or 0, abort = s.abort or 0}
 end
 
---- fn(event, ...) with event "CATCH" (zone, {itemID=qty}) or "CAST" (zone, outcome). Errors in fn are contained.
+--- fn(event, ...) with event "CATCH" (zone, {itemID=qty}), "CAST" (zone, outcome) or "PRICES" (auction prices noted anew). Errors in fn are contained.
 function API.Listen(fn) if type(fn) == "function" then BJ:Listen(fn) end end
 
 --- List of { itemID, caught, zones } for every fish seen anywhere (caught = this character).

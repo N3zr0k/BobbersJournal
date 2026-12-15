@@ -82,6 +82,11 @@ local function probe()
   for _, n in ipairs(npcs) do
     BJ:Print(format("npc %s %s: map %s, %s / %s%s", tostring(n.id), tostring(n.name), tostring(n.map), tostring(n.x and n.x * 100), tostring(n.y and n.y * 100), n.trainer and " (teacher)" or ""))
   end
+  local LS = BJ.modules.LureScan
+  if LS and LS.Status then
+    BJ:Print(format("lure scan: %s, running %s, done %s, pole scan done %s", LS.Status(), tostring(LS.IsRunning()),
+      tostring(BJ.DB.raw and BJ.DB.raw.lureScanDone), tostring(BJ.DB.raw and BJ.DB.raw.poleScanDone)))
+  end
   local D = BJ.modules.Diary
   if D and D.Probe then BJ:Print(D.Probe()) end
   if BJ.lastError then BJ:Print("last error: " .. BJ.lastError) end
@@ -92,5 +97,5 @@ SlashCmdList["BOBBERSJOURNAL"] = function(msg)
   if msg:find("^opt") then BJ:OpenOptions()
   elseif msg:find("^probe") then probe()
   elseif msg:find("^export") then ns.Export.Open()
-  else BJ.modules.Journal.Toggle() end
+  else BJ:OpenFishingWindow() end
 end

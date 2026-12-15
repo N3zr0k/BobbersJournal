@@ -11,7 +11,7 @@ A fishing journal and fishing improvements for World of Warcraft (Retail and For
 
 ## Features
 - **Catch tracking:** every cast, catch and miss with zone, sub zone, coordinates, lure, fishing skill, server hour, time spent fishing and your fishing buffs (with their source). By-catch is saved too.
-- **Journal in book design** (`/bob`): fish, junk, lures, zones, vendors and teachers. Page through the list on the left; on the right each fish has an Info page, a Map page (where you catch it most) and a Sales page.
+- **Fishing window instead of an own journal** (left click on the minimap button or `/bob`): opens the profession window on Fishing. Retail: the fishing journal; Forever: the fishing window with the categories Fish caught, Lures and Equipment, with prices, statistics and locations.
 - **Sales page:** vendor and auction prices (with the date of the last scan), the value of the fish you own in bags, bank and warband, income per hour and a one-year price history chart. Prices come from Auctionator, TSM or Auctioneer if you have one installed.
 - **Vendors and teachers:** what they sell, with prices and requirements, repairs and teacher services; recipes you already know are marked green. Bookmarks, and a TomTom route button if TomTom is installed.
 - **Fishing journal (Retail only):** your catches and zones on Blizzard's fish pages, and your fish in the empty expansion pages.

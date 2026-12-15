@@ -7,7 +7,42 @@ local Prices = {}
 ns.Prices = Prices
 
 --- Sell price to a vendor in copper, nil when unknown (item not loaded yet, or not sellable).
+local tipCache = {}
+local scanTip
+
+--- Sell price as the item tooltip shows it (the game's own number), nil when the tooltip has none.
+local tipMiss = {} -- itemID -> time of the last try without result: not asked again for a minute (no tooltip work on every pass)
+local function fromTooltip(itemID)
+  if tipCache[itemID] ~= nil then return tipCache[itemID] or nil end
+  local now = GetTime and GetTime() or 0
+  if tipMiss[itemID] and now - tipMiss[itemID] < 60 then return nil end
+  tipMiss[itemID] = now
+  local price
+  if C_TooltipInfo and C_TooltipInfo.GetItemByID then
+    local ok, data = pcall(C_TooltipInfo.GetItemByID, itemID)
+    if ok and type(data) == "table" and data.lines then
+      for _, line in ipairs(data.lines) do
+        if line.price and line.price > 0 then price = line.price break end
+      end
+    end
+  end
+  if not price and CreateFrame then
+    scanTip = scanTip or CreateFrame("GameTooltip", "BobbersJournalPriceTip", nil, "GameTooltipTemplate")
+    scanTip:SetOwner(UIParent, "ANCHOR_NONE")
+    scanTip.bjMoney = nil
+    scanTip:SetScript("OnTooltipAddMoney", function(self, amount) self.bjMoney = amount end)
+    pcall(scanTip.SetItemByID, scanTip, itemID)
+    price = scanTip.bjMoney
+    scanTip:Hide()
+  end
+  if price and price > 0 then tipCache[itemID] = price return price end
+  return nil -- not cached when nothing was found: the item may still load
+end
+
+--- Sell price to a vendor in copper, nil when unknown. Read from the item tooltip first, then from the item info.
 function Prices.Vendor(itemID)
+  local tip = fromTooltip(itemID)
+  if tip then return tip end
   local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
   if not getInfo then return nil end
   local ok, _, _, _, _, _, _, _, _, _, _, sell = pcall(getInfo, itemID)
@@ -46,6 +81,8 @@ function Prices.Auction(itemID)
 end
 
 --- True when at least one supported price addon is loaded.
+--- A price addon that scans the auction house is loaded (Auctionator, TradeSkillMaster, Auctioneer): only then the auction
+--- house statistics are shown (price chart, tiles, trend arrows, coin in the list). (Sven, 03.12.)
 function Prices.HasAuctionAddon()
   return (Auctionator and Auctionator.API) ~= nil or TSM_API ~= nil or (AucAdvanced and AucAdvanced.API) ~= nil
 end
@@ -77,7 +114,9 @@ function Prices.OfferText(o)
   for _, c in ipairs(o.cost or {}) do parts[#parts + 1] = format("%d %s", c[3] or 0, costName(c[1], c[2])) end
   local text = table.concat(parts, " + ")
   if o.q then text = text .. format(" (x%d)", o.q) end
-  if o.lim then text = text .. ", " .. format(ns.BJ.L["%d left"], o.lim) end
+  if o.ltd or o.lim then text = text .. ", " .. ns.BJ.L["limited"] end
+  if o.lim and o.lim > 0 then text = text .. ", " .. format(ns.BJ.L["%d left"], o.lim)
+  elseif o.lim == 0 then text = text .. ", " .. ns.BJ.L["sold out"] end
   return text
 end
 

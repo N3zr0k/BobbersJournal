@@ -122,13 +122,17 @@ end
 local defaults = {
   minimap = {hide = false, minimapPos = 200, showInCompartment = false}, -- LibDBIcon reads these; the compartment entry comes from the TOC
   -- Casting intervenes in game control: off by default. weaponSwap only has an effect on Forever.
-  cast = {enabled = false, modifier = "SHIFT", button = "RightButton", weaponSwap = true, reelKey = false, interval = 0.4, autoLure = false, bobberToy = false, favoriteLure = nil, autoBest = true},
+  cast = {enabled = false, method = "both", modifier = "SHIFT", button = "RightButton", weaponSwap = true, reelKey = false, interval = 0.4, autoLure = false, bobberToy = false, favoriteLure = nil, autoBest = true},
+  castConflict = {}, -- answers about other fishing addons: [addon name] = "keep" | "off" (asked once, reset in the options)
   doubleclick = {central = false, modifier = "SHIFT", button = "RightButton", priority = {}, off = {}},
   tooltip = {enabled = true, catches = true, counters = true, items = true, junk = false, barDetails = "key", barKey = "SHIFT"}, -- junk: listed only on request
   bobber = {enabled = false, hideCatches = false, point = "TOP", x = 0, y = -160, scale = 1},
   journalFilter = "all", -- journal list: "all" or "collected"
+  sessionWindow = {enabled = false, autoShow = true, locked = false, alpha = 0.8, scale = 1, view = "last", pause = 10}, -- session window: point/x/y only after it was moved
   skillBar = {enabled = false, scale = 1}, -- point/x/y only after it was moved; default place: above the experience bars
   diaryList = true, -- Retail: our fish list on the empty Classic page of the fishing journal
+  caughtCategory = true, -- Forever: category "Caught fish" in the list of the Fishing window
+  hideFishTexts = false, -- Forever: fish page without the item texts of the game below icon and name
   diary = true, -- Retail: add our data to the fish pages of the fishing journal
   npcPins = true, -- show the saved fishing vendors and teachers on the world map and the minimap
   findFish = true, -- keep the minimap tracking Find Fish switched on

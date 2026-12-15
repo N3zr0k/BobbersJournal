@@ -40,17 +40,69 @@ local function itemLabel(id)
   return C.Wrap(r, g, b, name)
 end
 
+-- Word of the lure line on the pole per client language (lower case). deDE confirmed by screenshot ("Angelköder +25 (5 Min.)"),
+-- the others are from memory and untested; the duration fallback in lureBonus covers languages that are missing or wrong.
+local LURE_WORDS = {"angelköder", "fishing lure", "appât de pêche", "señuelo de pesca", "esca da pesca", "isca de pesca", "наживка"}
+
 -- Bonus of the lure on the pole, read from the line of the weapon tooltip that names the fishing skill
 -- ("... (+75 Fishing) ..."). 0 when there is none or the client does not offer the tooltip data.
 local function lureBonus()
   if not (ns.Gear and ns.Gear.GetMainHandEnchant()) then return 0 end
+  -- Lure item known (used by this addon or seen in the use hook): its own bonus is exact and cannot mix with the pole's.
+  local tracker = BJ.modules.Lures
+  local item = tracker and tracker.Current()
+  -- language independent: item ID -> bonus (fixed table, else the catalogue the addon filled from the bags)
+  local exact = item and ns.Lures and (ns.Lures.KNOWN[item]
+    or (BJ.DB.raw and BJ.DB.raw.lureCatalog and BJ.DB.raw.lureCatalog[item])
+    or ns.Lures.BonusByID(item))
+  if exact then return exact end
   local stem = (Skill.Name() or ""):sub(1, 4):lower()
   if stem == "" or not (C_TooltipInfo and C_TooltipInfo.GetInventoryItem) then return 0 end
   local ok, data = pcall(C_TooltipInfo.GetInventoryItem, "player", ns.Gear.PoleSlot() or ns.Gear.MAIN_HAND)
   if not ok or type(data) ~= "table" or type(data.lines) ~= "table" then return 0 end
+  -- The pole has its own "+N Fishing" stat line (before the enchant line), so the first match may be the pole and not the
+  -- lure. The temporary enchant is listed after the stats: the last matching line is the lure.
+  -- The pole may have no value at all, so nothing here may rely on it. Order: 1. line with the lure word ("Fishing Lure +25
+  -- (5 min)"), 2. a line with the skill name and "+N (" (duration in brackets), 3. last other skill line. Only the lure word
+  -- list is hard-coded; non-ASCII words are matched as plain bytes.
+  local equip = _G.ITEM_SPELL_TRIGGER_ONEQUIP
+  local byWord, byDuration, byStem, byType
+  -- the client marks the temporary enchant line by its type, independent of the language
+  local enchType = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.ItemEnchantment
   for _, line in ipairs(data.lines) do
     local text = BJ.Clean(line.leftText)
-    if type(text) == "string" and text:lower():find(stem, 1, true) then
+    if enchType and line.type == enchType and type(text) == "string" then
+      byType = tonumber(text:match("%+(%d+)")) or byType
+    end
+    -- "Equip: Fishing +5." (ITEM_SPELL_TRIGGER_ONEQUIP) is the pole's own bonus, never the lure
+    local isEquip = type(equip) == "string" and type(text) == "string" and text:find(equip, 1, true) == 1
+    if type(text) == "string" and not isEquip then
+      local low = text:lower()
+      local n = tonumber(text:match("%+(%d+)"))
+      if n then
+        local word = false
+        for _, w in ipairs(LURE_WORDS) do if low:find(w, 1, true) then word = true break end end
+        if word then byWord = n
+        elseif low:find(stem, 1, true) then
+          if text:find("%+%d+%s*%(") then byDuration = n else byStem = n end
+        end
+      end
+    end
+  end
+  return byType or byWord or byDuration or byStem or 0
+end
+
+-- The pole's own bonus: the "Equip: Fishing +N." line (ITEM_SPELL_TRIGGER_ONEQUIP is localised by the client, so no word list).
+-- 0 when the pole has none or the data is missing.
+local function poleBonus()
+  local equip = _G.ITEM_SPELL_TRIGGER_ONEQUIP
+  local stem = (Skill.Name() or ""):sub(1, 4):lower()
+  if type(equip) ~= "string" or stem == "" or not (ns.Gear and C_TooltipInfo and C_TooltipInfo.GetInventoryItem) then return 0 end
+  local ok, data = pcall(C_TooltipInfo.GetInventoryItem, "player", ns.Gear.PoleSlot() or ns.Gear.MAIN_HAND)
+  if not ok or type(data) ~= "table" or type(data.lines) ~= "table" then return 0 end
+  for _, line in ipairs(data.lines) do
+    local text = BJ.Clean(line.leftText)
+    if type(text) == "string" and text:find(equip, 1, true) == 1 and text:lower():find(stem, 1, true) then
       local n = tonumber(text:match("%+(%d+)"))
       if n then return n end
     end
@@ -112,6 +164,10 @@ function M.BarData()
   -- Equipment = what the game's modifier has left after lure and buffs. When the modifier is smaller than the known bonuses
   -- the game does not count them in it (a buff of +30 beside a modifier of +5), so the modifier is the equipment alone.
   local gear = mod >= known and (mod - known) or mod
+  -- The game's modifier may not contain the pole's own bonus next to a lure (modifier +25 with pole +5 and lure +25):
+  -- the pole's "Equip:" bonus is then shown as equipment anyway.
+  local pole = poleBonus()
+  if gear < pole then gear = pole end
   if lure > 0 then
     -- Lure line: item name when known and the time left on the pole
     local label = L["Lure"]
