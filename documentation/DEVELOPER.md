@@ -17,3 +17,4 @@ Eingebettet in `BobbersJournal/Libs/` (nicht bearbeiten), geladen über `Libs/Li
 ## Number display
 
 All value and percent texts come from `ns.Format` (`Core/Helper/Format.lua`): `Value(count, fraction, plain)` gives "24 (15 %)" (count white, percent Bobber beige), `Percent(fraction, plain)` and `Count(n, plain)`. `plain = true` is for pages on parchment. Change colours and the percent notation in that file only.
+- Optionen (`Core/Options.lua`): Blizzards Settings-System wie bei den Spielseiten (`Settings.RegisterVerticalLayoutSubcategory`, `Settings.RegisterProxySetting`, `Settings.CreateCheckbox/CreateDropdown/CreateSlider`, `CreateSettingsButtonInitializer`, Abhängigkeiten über `SetParentInitializer`). Übersicht als kleine Canvas-Seite. Erklärungen als Tooltip. Der Rauchtest (`tests/mock.lua`) liest und schreibt jede Einstellung einmal.

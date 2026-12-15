@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.25-latest.1 (untested in game)
+- General > Casting: the key binding of the cast button can be set right there, with the game's own key binding row (the same as on its Key Bindings page). The game saves it when the settings window closes.
+- Luacheck: all 36 warnings fixed (0 warnings / 0 errors). Unused code removed (old helper functions and variables in DiaryList.lua and PriceChart.lua), shadowed names renamed, the doubled text "Last scan" in the 11 language files merged.
+- Fix (Forever fish list): Shift + click on a fish never got the item link (only the first return value was kept), so the chat link did not work and the name always went to the auction house search. Now the link is used as intended.
+
+## 1.1.24-latest.1 (untested in game)
+- Options rebuilt with Blizzard's own settings system (Blizzard_Settings_Shared, the same on Retail and Forever): General, Bobber, Lures and Session window are now vertical setting lists like the game's own pages. The game draws and pools the rows itself (only visible rows exist), so switching pages and moving the window no longer lay out a large page of our own. Dependent options are greyed out and indented under their main option; the Defaults button of the settings window works for our pages.
+- Explanations are tooltips now (like Blizzard's settings); the option "Descriptions below the options" is gone.
+- Casting: the key binding and other fishing addons are shown in the tooltip of the cast option.
+- Favourite lure: a dropdown, filled when it opens, with the lures in the bags (with count) and, greyed, the other known lures. Dragging a lure onto a field is gone.
+- The page of the session window still shows the window while it is open.
+- Fix: the price log a little after login called a missing function ("price log: attempt to call a nil value").
+- Unused texts removed from all 11 language files; one new text in all 11 languages.
+
 ## 1.1.23-latest.1 (untested in game)
 - Lure scan: items whose data the server never delivers no longer keep the scan alive. Once everything is requested and nothing arrived for 10 seconds, the rest is dropped and the scan is marked as done, so it runs only once and does not start again at every login.
 - `/bob probe` shows the state of the lure and pole scan.

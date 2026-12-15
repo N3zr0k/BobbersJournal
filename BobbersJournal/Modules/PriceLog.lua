@@ -7,7 +7,10 @@ local M = BJ:RegisterModule("PriceLog")
 
 local function sample()
   if not ns.Prices.HasAuctionAddon() then return end
-  BJ.Protected("price log", ns.PriceHistory.RecordAll)
+  -- one point per fish (PriceHistory.Record keeps the newest scan per day)
+  BJ.Protected("price log", function()
+    for _, f in ipairs(BJ.API.GetFishList()) do ns.PriceHistory.Record(f.itemID) end
+  end)
 end
 
 function M:OnEnable()

@@ -109,6 +109,52 @@ if retail then
   env.EventRegistry = newStub() env.Settings = newStub()
   env.MapCanvasDataProviderMixin = {} env.CreateFromMixins = function(t) return {} end
 end
+-- Settings API (Blizzard_Settings_Shared, the same on Retail and Forever): records categories, settings and rows so the
+-- options can be checked below (getters, setters, dropdown lists, predicates, tooltips, formatters)
+local settingsMock = {settings = {}, inits = {}, categories = {}}
+local function newInit(data)
+  local init = {data = data, preds = {}}
+  function init:SetParentInitializer(parent, pred) self.parent = parent if pred then table.insert(self.preds, pred) end end
+  function init:AddModifyPredicate(pred) table.insert(self.preds, pred) end
+  function init:AddShownPredicate(pred) table.insert(self.preds, pred) end
+  function init:AddSearchTags() end
+  table.insert(settingsMock.inits, init)
+  return init
+end
+local function newCategory(name)
+  local cat = {name = name}
+  function cat:GetID() return name end
+  table.insert(settingsMock.categories, cat)
+  return cat, {AddInitializer = function() end}
+end
+env.Settings = {VarType = {Boolean = "boolean", String = "string", Number = "number"},
+  RegisterCanvasLayoutCategory = function(_, name) return newCategory(name) end,
+  RegisterVerticalLayoutCategory = function(name) return newCategory(name) end,
+  RegisterVerticalLayoutSubcategory = function(_, name) return newCategory(name) end,
+  RegisterAddOnCategory = function() end, OpenToCategory = function(id) settingsMock.opened = id end,
+  RegisterProxySetting = function(cat, variable, varType, name, default, get, set)
+    assert(type(variable) == "string" and type(name) == "string", "setting name")
+    assert(type(default) == varType, "default type of " .. variable)
+    assert(not settingsMock.settings[variable], "duplicate setting " .. variable)
+    local s = {variable = variable, varType = varType, default = default, get = get, set = set}
+    settingsMock.settings[variable] = s
+    return s
+  end,
+  CreateCheckbox = function(cat, setting, tooltip) return newInit({setting = setting, tooltip = tooltip}) end,
+  CreateDropdown = function(cat, setting, options, tooltip) return newInit({setting = setting, options = options, tooltip = tooltip}) end,
+  CreateSlider = function(cat, setting, options, tooltip) return newInit({setting = setting, slider = options, tooltip = tooltip}) end,
+  CreateSliderOptions = function(minV, maxV, step) return {minValue = minV, maxValue = maxV, SetLabelFormatter = function(self, _, f) self.formatter = f end} end,
+  CreateControlTextContainer = function()
+    return {data = {}, Add = function(self, v, label) table.insert(self.data, {value = v, label = label}) end, GetData = function(self) return self.data end}
+  end,
+}
+env.CreateSettingsListSectionHeaderInitializer = function(name) return newInit({name = name}) end
+env.CreateSettingsButtonInitializer = function(name, text, click, tooltip) return newInit({name = name, buttonText = text, click = click, tooltip = tooltip}) end
+env.MinimalSliderWithSteppersMixin = {Label = {Right = 2}}
+env.GetNumBindings = function() return 2 end
+env.GetBinding = function(i) return i == 2 and "CLICK BobbersJournalCastButton:LeftButton" or "MOVEFORWARD" end
+env.CreateKeybindingEntryInitializer = function(index) settingsMock.binding = index return newInit({bindingIndex = index}) end
+env.SETTINGS_MOCK = settingsMock
 env.LibStub = nil
 env.StaticPopupDialogs = {} env.StaticPopup_Show = function() end env.YES = "Ja" env.NO = "Nein" env.UISpecialFrames = {} env.OKAY = "OK" env.CANCEL = "Abbrechen"
 env.SlashCmdList = {}
@@ -156,6 +202,32 @@ if BJ then
   if SCENARIO then SCENARIO(env, ns, fire, record) end
   -- run every timer and ticker callback once (pins on the minimap, delayed scans ...)
   for i = 1, #timers do local t = timers[i] local ok, e = pcall(t[2]) if not ok then record("timer " .. t[1] .. " #" .. i, e) end end
+  -- options: every setting read and written back, every row's predicates, tooltip, dropdown list and slider text
+  local sm = env.SETTINGS_MOCK
+  local count = 0
+  for variable, st in pairs(sm.settings) do
+    count = count + 1
+    local ok, e = pcall(function()
+      local v = st.get()
+      assert(type(v) == st.varType, "value type " .. type(v))
+      st.set(v)
+      assert(st.get() == v, "value kept")
+    end)
+    if not ok then record("setting " .. variable, e) end
+  end
+  if count == 0 then record("options", "no settings registered") end
+  for i, init in ipairs(sm.inits) do
+    local ok, e = pcall(function()
+      for _, p in ipairs(init.preds) do p() end
+      local d = init.data
+      if type(d.tooltip) == "function" then assert(type(d.tooltip()) == "string") end
+      if d.options then for _, o in ipairs(d.options()) do assert(type(o.label) == "string", "label") end end
+      if d.slider then assert(type(d.slider.formatter(d.setting.get())) == "string", "slider text") end
+    end)
+    if not ok then record("options row " .. i, e) end
+  end
+  if sm.binding ~= 2 then record("options", "no key binding row") end
+  print("options: " .. count .. " settings, " .. #sm.inits .. " rows, " .. #sm.categories .. " pages, binding row " .. tostring(sm.binding))
   -- slash command: journal, options, probe, export
   local cmd = env.SlashCmdList and env.SlashCmdList["BOBBERSJOURNAL"]
   if cmd then for _, a in ipairs({"", "options", "probe", "export"}) do local ok, e = pcall(cmd, a) if not ok then record("/bob " .. a, e) end end

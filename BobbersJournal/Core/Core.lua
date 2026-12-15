@@ -137,7 +137,6 @@ local defaults = {
   npcPins = true, -- show the saved fishing vendors and teachers on the world map and the minimap
   findFish = true, -- keep the minimap tracking Find Fish switched on
   debug = false, -- shows the developer tools in the options
-  showDescriptions = true, -- grey explanation texts under the options
 }
 
 frame:RegisterEvent("ADDON_LOADED")

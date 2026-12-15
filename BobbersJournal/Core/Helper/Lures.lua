@@ -147,12 +147,12 @@ local function enchantWords()
   names[#names + 1] = spell
   for _, name in ipairs(names) do
     if type(name) == "string" and name ~= "" then
-      local stem, n = "", 0
+      local prefix, n = "", 0
       for ch in name:lower():gmatch("[%z\1-\127\194-\244][\128-\191]*") do
         if n >= 6 then break end
-        stem, n = stem .. ch, n + 1
+        prefix, n = prefix .. ch, n + 1
       end
-      if stem ~= "" then enchantStems[#enchantStems + 1] = stem end
+      if prefix ~= "" then enchantStems[#enchantStems + 1] = prefix end
     end
   end
   return enchantStems
@@ -169,8 +169,8 @@ function Lures.IsEnchant(itemID)
   for _, line in ipairs(lines) do
     local text = type(line.text) == "string" and line.text:lower()
     if text then
-      for _, stem in ipairs(enchantWords()) do
-        if text:find(stem, 1, true) then return true end
+      for _, word in ipairs(enchantWords()) do
+        if text:find(word, 1, true) then return true end
       end
     end
   end

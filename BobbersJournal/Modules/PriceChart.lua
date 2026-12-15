@@ -6,7 +6,7 @@ local L = BJ.L
 -- lines, no OnUpdate. Not tested in the game.
 local M = BJ:RegisterModule("PriceChart")
 
-local W, H, STATS_H = 400, 120, 44
+local CHART_W, CHART_H, STATS_H = 400, 120, 44 -- size of the light chart (M.WIDTH / M.HEIGHT)
 -- colours: LIGHT on the parchment pages of the journal; DARK on the dark page of the game's fishing window (Forever)
 local LIGHT = {ink = {0.22, 0.14, 0.06}, line = {0.05, 0.40, 0.40}, bar = {0.55, 0.36, 0.14}, bg = {0.35, 0.22, 0.08, 0.10}, vendor = {0.55, 0.36, 0.14},
   width = 400, height = 120, labelW = 0, titleFont = "GameFontNormal", statsFont = "GameFontHighlightSmall"}
@@ -33,7 +33,7 @@ end
 
 function M.Create(parent, dark)
   local th = dark and DARK or LIGHT
-  local INK, LINE, BAR, W, H = th.ink, th.line, th.bar, th.width, th.height
+  local INK, LINE, W, H = th.ink, th.line, th.width, th.height
   local c = CreateFrame("Frame", nil, parent)
   c.theme = th
   c:SetSize(W, H + 18 + (th.legend and 8 * 14 + 8 or STATS_H))
@@ -113,17 +113,6 @@ function M.Create(parent, dark)
   c.avg:SetHeight(1)
   c:Hide()
   return c
-end
-
-local function bar(c, i)
-  local t = c.bars[i]
-  if not t then
-    t = c.plot:CreateTexture(nil, "ARTWORK")
-    local B = c.theme.bar
-    t:SetColorTexture(B[1], B[2], B[3], 0.55)
-    c.bars[i] = t
-  end
-  return t
 end
 
 local function segment(c, i)
@@ -645,14 +634,14 @@ function M.Draw(c, itemID, vendor, source)
   return true
 end
 
-M.WIDTH, M.HEIGHT = W, H + STATS_H + 18
+M.WIDTH, M.HEIGHT = CHART_W, CHART_H + STATS_H + 18
 
 -- ---- market report tooltip (hover over the trend arrow of the fish list) -------------------------------------------------
 -- Built like the price box of a stock chart: name, current price large, change in coins and percent with arrow and period,
 -- date of the last scan, below a line chart with a light filled area, value lines with labels on the left and dates below.
 -- One point per day (the newest scan of the day), the last 30 days. Painted once per hover, no OnUpdate. Not tested in the game.
 
-local TIP_W, TIP_CH, TIP_LW, TIP_DAYS, TIP_COLS = 300, 110, 0, 30, 140
+local TIP_W, TIP_CH, TIP_DAYS = 300, 110, 30
 local UP, DOWN, SAME = {0.20, 0.80, 0.30}, {0.90, 0.25, 0.25}, {0.62, 0.62, 0.62}
 
 local tip
@@ -732,8 +721,6 @@ function M.ShowMarketTip(owner, itemID)
   local last = pts[#pts]
   local first = pts[1]
   -- change: today against the day before (like the arrow); period: first point of the chart against today
-  local trend = PH.Trend(itemID)
-  local color = trend == 1 and UP or trend == -1 and DOWN or SAME
   f.price:SetText(last and P.Money(last[2]) or "-")
   local lines = {}
   if last and first and first ~= last then

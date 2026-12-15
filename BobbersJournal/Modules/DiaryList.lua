@@ -149,13 +149,6 @@ local function lureEntries()
   return lures, gear
 end
 
---- Item IDs whose data must be loaded before our categories are built (fish and lures).
-local function allIDs()
-  local ids = caughtIDs()
-  for _, id in ipairs(lureIDs()) do ids[#ids + 1] = id end
-  return ids
-end
-
 local function fishIDs(level)
   local ids = {}
   for id, mask in pairs(ns.Catalog.fish) do
@@ -472,7 +465,8 @@ end
 --- (chat link, auction house search); without effect there, the name goes into the auction house search. True when handled.
 local function shiftClickFish(fishID)
   local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-  local _, link = getInfo and getInfo(fishID)
+  local link
+  if getInfo then link = select(2, getInfo(fishID)) end -- (an "and" would keep only the first return value: the link never came)
   if link and HandleModifiedItemClick then
     local ok, done = pcall(HandleModifiedItemClick, link)
     if ok and done then return true end
@@ -522,8 +516,8 @@ local function onProviderForever(box, provider, retain)
               if ok and c then changed = true end
             end
             local page = frame()
-            local box = page and page.RecipeList and page.RecipeList.ScrollBox
-            if (changed or not wasCached) and current and current.provider and box and box.GetDataProvider and box:GetDataProvider() == current.provider then build() end
+            local listBox = page and page.RecipeList and page.RecipeList.ScrollBox
+            if (changed or not wasCached) and current and current.provider and listBox and listBox.GetDataProvider and listBox:GetDataProvider() == current.provider then build() end
           end)
         end)
       end
@@ -735,9 +729,9 @@ local function layoutExtras(p, sections, chartItem)
   -- x position of the previous element on the page (the body and the headings sit at 0, the contents of a section at 8):
   -- every element is anchored below the previous one with the difference, so nothing accumulates to the right
   local prevX = 0
-  local function below(frame, x, y)
-    frame:ClearAllPoints()
-    frame:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", x - prevX, y)
+  local function below(region, x, y)
+    region:ClearAllPoints()
+    region:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", x - prevX, y)
     prevX = x
   end
   -- price history (auction price over time, vendor price as a constant line) with its legend; only with a price addon or saved history
@@ -1015,7 +1009,7 @@ local function ensurePane()
       if tomtom() then GameTooltip:AddLine(L["Left click: set waypoint"], 0.26, 0.69, 1) end
       GameTooltip:Show()
     end
-    local smap, sid, xk, yk = link:match("^bjspot:(%d+):(%d+):(%d+):(%d+)")
+    local smap, _, xk, yk = link:match("^bjspot:(%d+):(%d+):(%d+):(%d+)")
     if smap then
       GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
       GameTooltip:AddLine(BJ.API.GetZoneName(tonumber(smap)), 1, 0.82, 0)
@@ -1184,7 +1178,7 @@ local function foreverExtras(id)
   -- colour, zones with catches and a bar for the chance, per hour as a small table; recipes below as text
   local mine, all = API.GetCaught(id, false), API.GetCaught(id, true)
   local chars = API.GetCharCatches(id)
-  local zones = API.GetFishZones(id, Flavor.current)
+  local fishZones = API.GetFishZones(id, Flavor.current)
   local T = BJ.modules.Tooltip
   local rate = T and T.TotalRate and T.TotalRate(id)
   local stats = {key = "stats", title = L["Fishing statistics"], blocks = {{widget = function(h)
@@ -1213,13 +1207,13 @@ local function foreverExtras(id)
       end
       y = y + 8
     end
-    if #zones > 0 then
+    if #fishZones > 0 then
       heading(L["Zones"])
       wText(h, "GameFontDisableSmall", L["Catches"], W - 96, y, "RIGHT")
       wText(h, "GameFontDisableSmall", L["Chance"], W, y, "RIGHT")
       y = y + 14
-      for k = 1, math.min(#zones, 8) do
-        local z = zones[k]
+      for k = 1, math.min(#fishZones, 8) do
+        local z = fishZones[k]
         wText(h, "GameFontHighlightSmall", API.GetZoneName(z.zone), 0, y, "LEFT"):SetWidth(W - 130)
         wText(h, "GameFontHighlightSmall", tostring(z.drops or 0), W - 96, y, "RIGHT")
         if z.chance then
@@ -1232,19 +1226,14 @@ local function foreverExtras(id)
     end
     if rate then
       heading(L["Per hour, this character"])
-      local P = ns.Prices
       wText(h, "GameFontHighlightSmall", L["Catches"], 0, y, "LEFT")
       wText(h, "GameFontHighlightSmall", format("%.1f", rate), W, y, "RIGHT")
       y = y + 16
-      local vendor = P and P.Vendor(id)
       if vendor then
-        local gold = ns.Colors and ns.Colors.gold or {1, 0.82, 0}
         wText(h, "GameFontHighlightSmall", L["Vendor value"], 0, y, "LEFT")
         wText(h, "GameFontHighlightSmall", P.Money(rate * vendor), W, y, "RIGHT", 1, 0.82, 0)
         y = y + 16
       end
-      local price, source
-      if P and P.HasAuctionAddon() then price, source = P.Auction(id) end
       if price then
         wText(h, "GameFontHighlightSmall", L["Auction value"] .. (source and ("|cff9a9a9a  " .. source .. "|r") or ""), 0, y, "LEFT")
         wText(h, "GameFontHighlightSmall", P.Money(rate * price), W, y, "RIGHT", aq[1], aq[2], aq[3])
