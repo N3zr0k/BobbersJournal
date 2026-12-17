@@ -218,6 +218,7 @@ ns.locales.deDE = {
   ["Total"] = "Gesamt",
   ["Lure"] = "Köder",
   ["Equipment"] = "Ausrüstung",
+  ["Buffs"] = "Buffs",
   ["Until maximum"] = "Bis zum Maximum",
   ["%s: details"] = "%s: Details",
   ["Skill bar details"] = "Details unter dem Fertigkeitsbalken",

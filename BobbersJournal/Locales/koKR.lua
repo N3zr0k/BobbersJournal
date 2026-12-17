@@ -218,6 +218,7 @@ ns.locales.koKR = {
   ["Total"] = "합계",
   ["Lure"] = "미끼",
   ["Equipment"] = "장비",
+  ["Buffs"] = "버프",
   ["Until maximum"] = "최대까지",
   ["%s: details"] = "%s: 상세 정보",
   ["Skill bar details"] = "숙련도 바 아래 상세 정보",

@@ -218,6 +218,7 @@ ns.locales.ruRU = {
   ["Total"] = "Всего",
   ["Lure"] = "Наживка",
   ["Equipment"] = "Снаряжение",
+  ["Buffs"] = "Эффекты",
   ["Until maximum"] = "До максимума",
   ["%s: details"] = "%s: подробности",
   ["Skill bar details"] = "Подробности под полосой навыка",

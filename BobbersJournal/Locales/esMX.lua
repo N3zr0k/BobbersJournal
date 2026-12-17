@@ -218,6 +218,7 @@ ns.locales.esMX = {
   ["Total"] = "Total",
   ["Lure"] = "Señuelo",
   ["Equipment"] = "Equipo",
+  ["Buffs"] = "Mejoras",
   ["Until maximum"] = "Hasta el máximo",
   ["%s: details"] = "%s: detalles",
   ["Skill bar details"] = "Detalles bajo la barra de habilidad",

@@ -218,6 +218,7 @@ ns.locales.itIT = {
   ["Total"] = "Totale",
   ["Lure"] = "Esca",
   ["Equipment"] = "Equipaggiamento",
+  ["Buffs"] = "Potenziamenti",
   ["Until maximum"] = "Fino al massimo",
   ["%s: details"] = "%s: dettagli",
   ["Skill bar details"] = "Dettagli sotto la barra dell'abilità",

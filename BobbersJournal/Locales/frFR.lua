@@ -218,6 +218,7 @@ ns.locales.frFR = {
   ["Total"] = "Total",
   ["Lure"] = "Appât",
   ["Equipment"] = "Équipement",
+  ["Buffs"] = "Bonus temporaires",
   ["Until maximum"] = "Jusqu'au maximum",
   ["%s: details"] = "%s : détails",
   ["Skill bar details"] = "Détails sous la barre de compétence",

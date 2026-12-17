@@ -218,6 +218,7 @@ ns.locales.zhTW = {
   ["Total"] = "總計",
   ["Lure"] = "魚餌",
   ["Equipment"] = "裝備",
+  ["Buffs"] = "增益",
   ["Until maximum"] = "距離最高",
   ["%s: details"] = "%s：詳情",
   ["Skill bar details"] = "技能條下方的詳情",

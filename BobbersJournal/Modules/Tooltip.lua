@@ -114,7 +114,6 @@ local function hex(color)
   return C.Escape(color[1], color[2], color[3])
 end
 
-local BUFF_COLORS = {{0.90, 0.27, 0.27}, {0.95, 0.55, 0.20}, {0.70, 0.35, 0.85}, {0.30, 0.85, 0.45}}
 local GEAR_COLOR = {0.26, 0.69, 1}
 
 --- Segments of the skill bar: base skill, lure, equipment (what the total bonus has left after lure and buffs)
@@ -135,7 +134,43 @@ end
 
 M.ZoneLevel = zoneLevel
 
-local LURE_COLOR = {0.12, 1, 0} -- lures are green (as the green uncommon quality)
+-- Buffs (food, lure, event buffs ...) are one green sum, equipment is one blue sum.
+local BUFF_COLOR = {0.12, 1, 0}
+
+-- Fishing bonus of everything worn: every "+N <skill>" line of the equipped items (hat, gloves, pole, enchants, gems ...).
+-- The lure (temporary enchant of the pole) and lines with a duration belong to the buffs and are skipped.
+-- Result cached for 2 s (the tooltip data of 20 slots is read), cleared when the equipment changes.
+local gearCache
+local function gearBonus()
+  local now = GetTime and GetTime() or 0
+  if gearCache and now - gearCache.at < 2 then return gearCache.value end
+  local stem = (Skill.Name() or ""):sub(1, 4):lower()
+  if stem == "" or not (C_TooltipInfo and C_TooltipInfo.GetInventoryItem) then return 0 end
+  local enchType = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.ItemEnchantment
+  local poleSlot = ns.Gear and ns.Gear.PoleSlot()
+  local hasLure = ns.Gear and ns.Gear.GetMainHandEnchant()
+  local sum = 0
+  for slot = 1, 19 do
+    local ok, data = pcall(C_TooltipInfo.GetInventoryItem, "player", slot)
+    if ok and type(data) == "table" and type(data.lines) == "table" then
+      for _, line in ipairs(data.lines) do
+        local text = BJ.Clean(line.leftText)
+        if type(text) == "string" and text:lower():find(stem, 1, true) then
+          local n = tonumber(text:match("%+(%d+)"))
+          local low = text:lower()
+          local isLure = text:find("%+%d+%s*%(") ~= nil
+          for _, w in ipairs(LURE_WORDS) do if low:find(w, 1, true) then isLure = true end end
+          if hasLure and slot == poleSlot and enchType and line.type == enchType then isLure = true end
+          if n and not isLure then sum = sum + n end
+        end
+      end
+    end
+  end
+  gearCache = {at = now, value = sum}
+  return sum
+end
+
+function M.ResetGear() gearCache = nil end
 
 function M.BarData()
   local rank, max, mod = Skill.Info()
@@ -164,26 +199,17 @@ function M.BarData()
   -- Equipment = what the game's modifier has left after lure and buffs. When the modifier is smaller than the known bonuses
   -- the game does not count them in it (a buff of +30 beside a modifier of +5), so the modifier is the equipment alone.
   local gear = mod >= known and (mod - known) or mod
+  local worn = gearBonus()
+  if worn > 0 then gear = worn end
   -- The game's modifier may not contain the pole's own bonus next to a lure (modifier +25 with pole +5 and lure +25):
   -- the pole's "Equip:" bonus is then shown as equipment anyway.
   local pole = poleBonus()
   if gear < pole then gear = pole end
-  if lure > 0 then
-    -- Lure line: item name when known and the time left on the pole
-    local label = L["Lure"]
-    local tracker = BJ.modules.Lures
-    if tracker then
-      local item, _, left = tracker.Current()
-      local name = item and C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(item)
-      if name then label = name end
-      if left and left > 0 then label = label .. format(" (%d:%02d)", math.floor(left / 60), math.floor(left % 60)) end
-    end
-    segments[#segments + 1] = {label = label, value = lure, color = LURE_COLOR, plus = true}
-  end
+  -- Buffs: lure and all fishing buffs as one green sum; equipment as one blue sum
+  local buffSum = lure
+  for _, b in ipairs(buffs) do buffSum = buffSum + b.bonus end
+  if buffSum > 0 then segments[#segments + 1] = {label = L["Buffs"], value = buffSum, color = BUFF_COLOR, plus = true} end
   if gear > 0 then segments[#segments + 1] = {label = L["Equipment"], value = gear, color = GEAR_COLOR, plus = true} end
-  for i, b in ipairs(buffs) do
-    segments[#segments + 1] = {label = b.name, value = b.bonus, color = BUFF_COLORS[(i - 1) % #BUFF_COLORS + 1], plus = true}
-  end
   local total = 0
   for _, seg in ipairs(segments) do total = total + seg.value end
   -- Text in the bar: level (rank/max) and what is levelled: Retail the expansion of the skill line, Forever the rank title
@@ -780,6 +806,7 @@ local function onObject(tooltip, data)
 end
 
 function M:OnEnable()
+  BJ:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", "tooltipgear", function() gearCache = nil end)
   if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Spell, onSpell)
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, onItem)

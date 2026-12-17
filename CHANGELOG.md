@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.26-latest.1 (untested in game)
+- Skill bar, bobber display and tooltip: buffs (food, lure, event buffs) are now one green sum and equipment one blue sum. Before, the equipment part was estimated from the game's total and could disappear when a buff was active. It is now read from the fishing bonus lines of all worn items (cached 2 s, cleared when the equipment changes); the old estimate is only the fallback. One new text ("Buffs") in all 11 languages.
+
 ## 1.1.25-latest.1 (untested in game)
 - General > Casting: the key binding of the cast button can be set right there, with the game's own key binding row (the same as on its Key Bindings page). The game saves it when the settings window closes.
 - Luacheck: all 36 warnings fixed (0 warnings / 0 errors). Unused code removed (old helper functions and variables in DiaryList.lua and PriceChart.lua), shadowed names renamed, the doubled text "Last scan" in the 11 language files merged.

@@ -218,6 +218,7 @@ ns.locales.enUS = {
   ["Total"] = "Total",
   ["Lure"] = "Lure",
   ["Equipment"] = "Equipment",
+  ["Buffs"] = "Buffs",
   ["Until maximum"] = "Until maximum",
   ["%s: details"] = "%s: details",
   ["Skill bar details"] = "Details under the skill bar",

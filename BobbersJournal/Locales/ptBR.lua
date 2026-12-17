@@ -218,6 +218,7 @@ ns.locales.ptBR = {
   ["Total"] = "Total",
   ["Lure"] = "Isca",
   ["Equipment"] = "Equipamento",
+  ["Buffs"] = "Bônus",
   ["Until maximum"] = "Até o máximo",
   ["%s: details"] = "%s: detalhes",
   ["Skill bar details"] = "Detalhes abaixo da barra de habilidade",
